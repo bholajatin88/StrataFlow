@@ -79,7 +79,7 @@ describe('Ticket management', () => {
     click('Team A');
     const initial = expectPage('workspace-1', 1);
     expect(initial.request.withCredentials).toBe(true);
-    initial.flush({ tickets: [], page: 1, limit: 20 });
+    initial.flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
 
     enter('#ticket-title', 'First issue');
@@ -90,7 +90,7 @@ describe('Ticket management', () => {
     expect(create.request.body).toEqual({ title: 'First issue', description: 'Details', status: 'OPEN', priority: 'MEDIUM' });
     expect(element<HTMLButtonElement>('.sign-out').disabled).toBe(true);
     create.flush({ ticket }, { status: 201, statusText: 'Created' });
-    expectPage('workspace-1', 1).flush({ tickets: [ticket], page: 1, limit: 20 });
+    expectPage('workspace-1', 1).flush({ tickets: [ticket], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
 
     click('Edit');
@@ -100,7 +100,7 @@ describe('Ticket management', () => {
     expect(update.request.method).toBe('PATCH');
     expect(update.request.body.title).toBe('Updated issue');
     update.flush({ ticket: { ...ticket, title: 'Updated issue' } });
-    expectPage('workspace-1', 1).flush({ tickets: [{ ...ticket, title: 'Updated issue' }], page: 1, limit: 20 });
+    expectPage('workspace-1', 1).flush({ tickets: [{ ...ticket, title: 'Updated issue' }], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
 
     click('Delete');
@@ -112,7 +112,7 @@ describe('Ticket management', () => {
     const deletion = http.expectOne('/api/workspaces/workspace-1/tickets/ticket-1');
     expect(deletion.request.method).toBe('DELETE');
     deletion.flush(null, { status: 204, statusText: 'No Content' });
-    expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20 });
+    expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
     expect(element('[role="status"]').textContent).toContain('Ticket deleted');
   });
@@ -122,7 +122,7 @@ describe('Ticket management', () => {
     const oldRequest = expectPage('workspace-1', 1);
     click('Team B');
     expect(oldRequest.cancelled).toBe(true);
-    expectPage('workspace-2', 1).flush({ tickets: [], page: 1, limit: 20 });
+    expectPage('workspace-2', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
     expect(element('app-ticket-board').textContent).toContain('Tickets: Team B');
     expect(element('app-ticket-board').textContent).not.toContain('First issue');
@@ -130,7 +130,7 @@ describe('Ticket management', () => {
 
   it('keeps entered data and displays errors when a ticket cannot be created', () => {
     click('Team A');
-    expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20 });
+    expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
     enter('#ticket-title', '   ');
     enter('#ticket-description', 'Details');
@@ -152,7 +152,7 @@ describe('Ticket management', () => {
 
   it('refreshes an expired session and retries the requested page after a load error', () => {
     click('Team A');
-    expectPage('workspace-1', 1).flush({ tickets: Array.from({ length: 20 }, (_, id) => ({ ...ticket, id: String(id) })), page: 1, limit: 20 });
+    expectPage('workspace-1', 1).flush({ tickets: Array.from({ length: 20 }, (_, id) => ({ ...ticket, id: String(id) })), page: 1, limit: 20, hasNextPage: true });
     fixture.detectChanges();
     click('Next');
     expectPage('workspace-1', 2).flush({}, { status: 401, statusText: 'Unauthorized' });
@@ -161,8 +161,30 @@ describe('Ticket management', () => {
     fixture.detectChanges();
     expect(element('[role="alert"]').textContent).toContain('Could not load tickets.');
     click('Retry loading tickets');
-    expectPage('workspace-1', 2).flush({ tickets: [], page: 2, limit: 20 });
+    expectPage('workspace-1', 2).flush({ tickets: [], page: 2, limit: 20, hasNextPage: false });
     fixture.detectChanges();
     expect(element('app-ticket-board').textContent).toContain('Page 2');
+  });
+
+  it('shows only available page controls, including for a full last page', () => {
+    click('Team A');
+    const fullPage = Array.from({ length: 20 }, (_, id) => ({ ...ticket, id: String(id) }));
+    expectPage('workspace-1', 1).flush({ tickets: fullPage, page: 1, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.pagination')).toBeNull();
+
+    click('Team B');
+    expectPage('workspace-2', 1).flush({ tickets: fullPage, page: 1, limit: 20, hasNextPage: true });
+    fixture.detectChanges();
+    expect(element('.pagination').textContent).not.toContain('Previous');
+    click('Next');
+    expectPage('workspace-2', 2).flush({ tickets: [ticket], page: 2, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    expect(element('.pagination').textContent).toContain('Page 2');
+    expect(element('.pagination').textContent).not.toContain('Next');
+    click('Previous');
+    expectPage('workspace-2', 1).flush({ tickets: fullPage, page: 1, limit: 20, hasNextPage: true });
+    fixture.detectChanges();
+    expect(element('.pagination').textContent).toContain('Next');
   });
 });

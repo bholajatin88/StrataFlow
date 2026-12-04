@@ -4,6 +4,7 @@ import { database } from '../config/database.ts';
 import type { TicketCreate, TicketUpdate } from '../schemas/tickets.ts';
 
 export interface TicketRepository {
+  // Fetch one extra record to determine whether another page exists.
   list(workspaceId: string, page: number, limit: number): Promise<Ticket[]>;
   get(workspaceId: string, ticketId: string): Promise<Ticket | null>;
   create(workspaceId: string, data: TicketCreate): Promise<Ticket>;
@@ -16,7 +17,7 @@ export const ticketRepository: TicketRepository = {
     return database().ticket.findMany({
       where: { workspaceId },
       skip: (page - 1) * limit,
-      take: limit,
+      take: limit + 1,
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
   },

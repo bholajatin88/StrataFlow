@@ -65,9 +65,15 @@
       </li>
     }
   </ul>
-  <div class="actions">
-    <button type="button" [disabled]="busy() || loading() || page() <= 1" (click)="load(page() - 1)">Previous</button>
-    <span>Page {{ page() }}</span>
-    <button type="button" [disabled]="busy() || loading() || !hasNextPage()" (click)="load(page() + 1)">Next</button>
-  </div>
+  @if (page() > 1 || hasNextPage()) {
+    <nav class="pagination" aria-label="Ticket pages">
+      @if (page() > 1) {
+        <button type="button" [disabled]="busy() || loading()" (click)="load(page() - 1)">Previous</button>
+      }
+      <span>Page {{ page() }}</span>
+      @if (hasNextPage()) {
+        <button type="button" [disabled]="busy() || loading()" (click)="load(page() + 1)">Next</button>
+      }
+    </nav>
+  }
 </section>

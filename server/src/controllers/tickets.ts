@@ -19,7 +19,7 @@ export function createTicketController(tickets: TicketService) {
       const pagination = paginationSchema.safeParse(req.query);
       if (!pagination.success) throw new HttpError(400, 'Invalid pagination parameters.');
       const { page, limit } = pagination.data;
-      res.json({ tickets: await tickets.list(res.locals.workspaceId, page, limit), page, limit });
+      res.json({ ...await tickets.list(res.locals.workspaceId, page, limit), page, limit });
     },
     async get(req: Request, res: WorkspaceResponse): Promise<void> {
       res.json({ ticket: await tickets.get(res.locals.workspaceId, ticketId(req)) });

@@ -11,7 +11,8 @@
     "build": "tsc",
     "test": "node --test test/*.test.ts",
     "prisma:generate": "prisma generate",
-    "prisma:validate": "prisma validate"
+    "prisma:validate": "prisma validate",
+    "seed:demo": "node --env-file-if-exists=.env src/seed.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.71.2",

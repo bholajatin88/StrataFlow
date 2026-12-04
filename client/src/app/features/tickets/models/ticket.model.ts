@@ -22,4 +22,5 @@ export interface TicketPage {
   tickets: Ticket[];
   page: number;
   limit: number;
+  hasNextPage: boolean;
 }

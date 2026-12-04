@@ -4,7 +4,10 @@ import type { TicketCreate, TicketUpdate } from '../schemas/tickets.ts';
 
 export function createTicketService(tickets: TicketRepository) {
   return {
-    list: (workspaceId: string, page: number, limit: number) => tickets.list(workspaceId, page, limit),
+    async list(workspaceId: string, page: number, limit: number) {
+      const results = await tickets.list(workspaceId, page, limit);
+      return { tickets: results.slice(0, limit), hasNextPage: results.length > limit && page < 100_000 };
+    },
     create: (workspaceId: string, input: TicketCreate) => tickets.create(workspaceId, input),
     async get(workspaceId: string, ticketId: string) {
       const ticket = await tickets.get(workspaceId, ticketId);

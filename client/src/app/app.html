@@ -1,6 +1,5 @@
 <main class="shell">
   <header>
-    <p class="eyebrow">Local development</p>
     <h1>StrataFlow</h1>
     <p>Organize your work, one workspace at a time.</p>
   </header>
@@ -109,13 +108,19 @@
         <h2 id="form-title">Your workspaces</h2>
         @if (auth.session(); as session) {
           <p>Signed in as {{ session.user.email }}</p>
-          <ul>
+          <ul class="workspace-list">
             @for (workspace of session.workspaces; track workspace.id) {
-              <li>
-                <button class="text-button" type="button" [disabled]="busy() || ticketBusy()" (click)="selectedWorkspaceId.set(workspace.id)">
+              <li class="workspace-item">
+                <button class="text-button workspace-name" type="button" [disabled]="busy() || ticketBusy()" (click)="selectedWorkspaceId.set(workspace.id)">
                   {{ workspace.name }}
                 </button>
-                <span class="role">{{ workspace.role }}</span>
+                <span class="role">
+                  <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="8" r="3" />
+                    <path d="M5 20a7 7 0 0 1 14 0" />
+                  </svg>
+                  {{ workspace.role }}
+                </span>
               </li>
             }
           </ul>

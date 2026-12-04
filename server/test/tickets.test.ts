@@ -44,7 +44,7 @@ const workspaces: WorkspaceRepository = {
 
 const tickets: TicketRepository = {
   async list(workspaceId, page, limit) {
-    return records.filter((ticket) => ticket.workspaceId === workspaceId).slice((page - 1) * limit, page * limit);
+    return records.filter((ticket) => ticket.workspaceId === workspaceId).slice((page - 1) * limit, page * limit + 1);
   },
   async get(workspaceId, id) {
     return records.find((ticket) => ticket.workspaceId === workspaceId && ticket.id === id) ?? null;
@@ -111,6 +111,7 @@ test('member can create, list, update, and delete tickets in their workspace', a
   assert.equal(listed.tickets.length, 1);
   assert.equal(listed.page, 1);
   assert.equal(listed.limit, 1);
+  assert.equal(listed.hasNextPage, false);
 
   const updated = await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, {
     method: 'PATCH', headers, body: JSON.stringify({ status: 'RESOLVED' }),
@@ -134,6 +135,29 @@ test('ticket IDs cannot cross workspace boundaries', async () => {
   }
   const own = await fetch(`${baseUrl}/workspace-b/tickets/ticket-b`, { headers: { Cookie: cookieB } });
   assert.equal((await own.json()).ticket.title, 'Private ticket');
+});
+
+test('reports whether the next page exists without returning extra tickets', async () => {
+  const start = records.length;
+  records.push(
+    { ...records[0]!, id: 'page-test-1', workspaceId: 'workspace-a' },
+    { ...records[0]!, id: 'page-test-2', workspaceId: 'workspace-a' },
+  );
+  try {
+    const headers = { Cookie: cookieA };
+    const first = await fetch(`${baseUrl}/workspace-a/tickets?page=1&limit=1`, { headers });
+    const firstPage = await first.json();
+    assert.equal(firstPage.tickets.length, 1);
+    assert.equal(firstPage.tickets[0].id, 'page-test-1');
+    assert.equal(firstPage.hasNextPage, true);
+    const last = await fetch(`${baseUrl}/workspace-a/tickets?page=2&limit=1`, { headers });
+    const lastPage = await last.json();
+    assert.equal(lastPage.tickets.length, 1);
+    assert.equal(lastPage.tickets[0].id, 'page-test-2');
+    assert.equal(lastPage.hasNextPage, false);
+  } finally {
+    records.splice(start, 2);
+  }
 });
 
 test('rejects invalid input and untrusted origins', async () => {

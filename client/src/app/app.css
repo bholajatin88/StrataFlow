@@ -4,14 +4,6 @@
   padding: 0 1rem;
 }
 
-.eyebrow {
-  color: #486174;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
 .panel {
   margin-top: 2rem;
   padding: 1.5rem;
@@ -79,7 +71,44 @@ button:disabled {
   color: #185b3d;
 }
 
+.workspace-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.workspace-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #d5dee4;
+  border-radius: 0.5rem;
+}
+
+.workspace-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
 .role {
-  color: #486174;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 999px;
+  background: #e8f2f5;
+  color: #174e67;
   font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.role svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
 }

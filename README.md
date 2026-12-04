@@ -15,7 +15,7 @@ access and optional Claude-assisted triage.
 - Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
 
 **This is not production-ready.** Member and role management, audit logging,
-demo data, and deployment are not implemented yet. Database
+and deployment are not implemented yet. Database
 migration and live authentication integration still need verification. Ticket
 routes check workspace membership; future data access must also be scoped and
 authorized by workspace.
@@ -65,6 +65,43 @@ npm run dev
 Run Prisma commands from `server`, where the project's Prisma version is
 installed. Prisma 7 reads database settings through `prisma.config.ts`, and
 does not regenerate the client automatically after migrations.
+
+### Development demo data
+
+After applying migrations, you can seed 10 confirmed Supabase users, 5
+workspaces, and 100 tickets with varied statuses and priorities. Each workspace
+has an admin and three members; users belong to multiple workspaces. These are
+separate accounts and workspaces, not additions to your existing account.
+
+Use **only a disposable development Supabase project and database**. The seed
+uses a Supabase secret/service-role key, which bypasses normal authorization;
+never expose it to the client or commit it. The accounts all use the same
+password and are confirmed without sending verification emails. Use an actual
+base email address under your control: Supabase rejects example/test domains.
+The script generates plus-addresses such as
+`you+strataflow-demo-1@your-domain.com` through `you+strataflow-demo-10@your-domain.com`.
+Use an address without an existing plus tag.
+
+In PowerShell, from `server`, with `DATABASE_URL` and `SUPABASE_URL` configured
+for development in `.env`:
+
+```powershell
+$env:SEED_SUPABASE_SECRET_KEY = ([System.Net.NetworkCredential]::new('', (Read-Host 'Development Supabase secret key' -AsSecureString))).Password
+$env:SEED_DEMO_PASSWORD = ([System.Net.NetworkCredential]::new('', (Read-Host 'Demo password (12-128 characters)' -AsSecureString))).Password
+$env:SEED_DEMO_EMAIL = Read-Host 'Base email address for demo users'
+$env:SEED_DEMO_CONFIRM = 'yes'
+npm run seed:demo
+Remove-Item Env:\SEED_SUPABASE_SECRET_KEY, Env:\SEED_DEMO_PASSWORD, Env:\SEED_DEMO_EMAIL, Env:\SEED_DEMO_CONFIRM
+```
+
+Sign in using a generated plus-address and the password you entered. The
+Supabase project's password policy also applies. Reruns preserve existing demo
+records and edits, recreate missing seed records, and do not reset existing
+accounts' passwords. Use the same base email on reruns. The script refuses
+conflicting IDs instead of overwriting unrelated records. Supabase and
+PostgreSQL are separate systems: if seeding fails partway through, already
+created Supabase accounts remain; fix the error and rerun. No existing data is
+deleted. This is a seed script, not a Prisma migration.
 
 For VS Code debugging, choose **Debug server** in Run and Debug. The launch
 configuration works when either the repository root or `server` is opened as
@@ -151,6 +188,8 @@ tokens can remain usable until they expire.
 After signing in and completing workspace setup, use
 `/api/workspaces/:workspaceId/tickets` to list or create tickets. The list
 accepts `page` (default 1) and `limit` (default 20, maximum 100). Use
+the response's `hasNextPage` flag to navigate; the API does not return a total
+count. Use
 `/api/workspaces/:workspaceId/tickets/:ticketId` to get, update, or delete a
 ticket. `ADMIN` and `MEMBER` workspace members can manage tickets; requests
 from non-members return 404. Ticket lookups and changes are always scoped to
@@ -183,8 +222,7 @@ Open `http://127.0.0.1:4200` (or the address printed by Angular) and ensure
 account, enter the emailed code, sign in, and create your first workspace.
 Choose a workspace to list, create, edit, or delete its tickets. Deleting a
 ticket also deletes its related AI audit logs. The ticket list is paginated;
-because the API does not return a total count, a full page may lead to an
-empty next page.
+the API reports whether another page exists without returning a total count.
 
 Each frontend `/api/` HTTP request times out after 60 seconds. Session refresh
 and a subsequent retry are separate requests, each with its own limit. A
@@ -258,7 +296,7 @@ strataflow/
   models in the Prisma schema.
 - [x] Add a local-only, stateless Claude analysis endpoint with validation.
 - [ ] Configure a PostgreSQL connection and create/apply the first migration.
-- [ ] Create a seed script with a demo workspace.
+- [x] Create a seed script with demo workspaces.
 
 ### Phase 2: Authentication and multi-tenant backend
 

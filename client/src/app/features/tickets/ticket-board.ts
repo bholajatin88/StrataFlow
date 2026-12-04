@@ -53,7 +53,7 @@ export class TicketBoard implements OnInit {
         }
         this.tickets.set(result.tickets);
         this.page.set(result.page);
-        this.hasNextPage.set(result.tickets.length === result.limit && result.page < 100000);
+        this.hasNextPage.set(result.hasNextPage);
         this.loading.set(false);
       },
       error: (error: unknown) => {

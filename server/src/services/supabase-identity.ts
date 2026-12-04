@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Session, User } from '@supabase/supabase-js';
+import type { AuthError, Session, User } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { HttpError } from '../errors/http-error.ts';
 import type { Identity, IdentityProvider, IdentitySession } from './identity.ts';
@@ -33,8 +33,15 @@ function identitySession(session: Session): IdentitySession {
   };
 }
 
-function providerFailure(operation: string, status?: number): never {
-  console.error(`Supabase ${operation} failed with status ${status ?? 'unknown'}.`);
+function providerFailure(operation: string, error?: AuthError): never {
+  const code = error?.code;
+  const safeCode = code && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : 'unknown';
+  const hint = error?.message === 'Error sending confirmation email'
+    ? 'email delivery failed'
+    : error?.message === 'Database error saving new user'
+      ? 'provider database failed to save user'
+      : 'none';
+  console.error(`Supabase ${operation} failed with status ${error?.status ?? 'unknown'} (code: ${safeCode}; hint: ${hint}).`);
   throw new HttpError(502, 'Authentication provider request failed.');
 }
 
@@ -44,11 +51,11 @@ export const supabaseIdentity: IdentityProvider = {
     const { data, error } = await auth.signUp({ email, password });
     if (error) {
       if (error.status === 429) throw new HttpError(429, 'Too many registration attempts.');
-      providerFailure('registration', error.status);
+      providerFailure('registration', error);
     }
     if (data.session) {
       const { error: logoutError } = await auth.admin.signOut(data.session.access_token, 'local');
-      if (logoutError) providerFailure('session revocation', logoutError.status);
+      if (logoutError) providerFailure('session revocation', logoutError);
       throw new HttpError(503, 'Supabase email verification must be enabled.');
     }
   },
@@ -61,13 +68,13 @@ export const supabaseIdentity: IdentityProvider = {
       if (error.status === 400 || error.status === 403 || error.status === 422) {
         throw new HttpError(400, 'Verification code is invalid or expired.');
       }
-      providerFailure('email verification', error.status);
+      providerFailure('email verification', error);
     }
     if (!data.user) providerFailure('email verification');
     confirmedUser(data.user);
     if (data.session) {
       const { error: logoutError } = await auth.admin.signOut(data.session.access_token, 'local');
-      if (logoutError) providerFailure('verification session revocation', logoutError.status);
+      if (logoutError) providerFailure('verification session revocation', logoutError);
     }
   },
 
@@ -78,7 +85,7 @@ export const supabaseIdentity: IdentityProvider = {
         throw new HttpError(401, 'Invalid credentials or email not verified.');
       }
       if (error.status === 429) throw new HttpError(429, 'Too many login attempts.');
-      providerFailure('login', error.status);
+      providerFailure('login', error);
     }
     if (!data.session) providerFailure('login');
     return identitySession(data.session);
@@ -90,7 +97,7 @@ export const supabaseIdentity: IdentityProvider = {
       if (error.status === 400 || error.status === 401 || error.status === 403) {
         throw new HttpError(401, 'Session is invalid or expired.');
       }
-      providerFailure('session verification', error.status);
+      providerFailure('session verification', error);
     }
     if (!data.user) throw new HttpError(401, 'Session is invalid or expired.');
     return confirmedUser(data.user);
@@ -102,7 +109,7 @@ export const supabaseIdentity: IdentityProvider = {
       if (error.status === 400 || error.status === 401 || error.status === 403) {
         throw new HttpError(401, 'Session is invalid or expired.');
       }
-      providerFailure('session refresh', error.status);
+      providerFailure('session refresh', error);
     }
     if (!data.session) throw new HttpError(401, 'Session is invalid or expired.');
     return identitySession(data.session);
@@ -110,6 +117,6 @@ export const supabaseIdentity: IdentityProvider = {
 
   async logout(accessToken) {
     const { error } = await client().auth.admin.signOut(accessToken, 'local');
-    if (error) providerFailure('logout', error.status);
+    if (error) providerFailure('logout', error);
   },
 };

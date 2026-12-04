@@ -66,6 +66,10 @@ Run Prisma commands from `server`, where the project's Prisma version is
 installed. Prisma 7 reads database settings through `prisma.config.ts`, and
 does not regenerate the client automatically after migrations.
 
+For VS Code debugging, choose **Debug server** in Run and Debug. The launch
+configuration works when either the repository root or `server` is opened as
+the workspace. It uses the same local environment file as `npm run dev`.
+
 The API listens at `http://127.0.0.1:3000` by default. In another PowerShell:
 
 ```powershell
@@ -105,6 +109,14 @@ These endpoints require a working Supabase project; workspace operations also
 require migrated PostgreSQL. Authentication tests use mocked providers and do
 not verify connectivity to either service.
 Password recovery and resending verification codes are not implemented yet.
+
+Server error logs include Supabase operation, HTTP status, and provider error
+code when available. For recognized registration failures, they may also
+identify email delivery or provider database failures. Supabase's SDK may not
+provide an error code for HTTP 500 responses; check the project's Auth logs
+for more detail. Application logs do not include request bodies or raw
+provider error messages. Review any logs for sensitive information before
+sharing them.
 
 For local development, use the same host (`127.0.0.1`) for the frontend and
 API. Requests to the auth API must include credentials, and state-changing

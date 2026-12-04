@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { describeError } from '../errors/error-description.ts';
 import { analysisInputSchema, analysisSchema } from '../schemas/analysis.ts';
 import { AiConfigurationError } from '../services/analysis.ts';
 import type { Analyze } from '../services/analysis.ts';
@@ -24,7 +25,7 @@ export function createAnalysisController(analyze: Analyze) {
         res.status(503).json({ error: error.message });
         return;
       }
-      console.error('Analysis failed:', error);
+      console.error(`Analysis failed: ${describeError(error)}.`);
       res.status(502).json({ error: 'AI analysis failed. Check server logs.' });
     }
   };

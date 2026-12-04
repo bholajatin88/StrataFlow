@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp } from '../src/app.ts';
 import { analysisSchema } from '../src/schemas/analysis.ts';
 import { AiConfigurationError } from '../src/services/analysis.ts';
+import express from 'express';
+import { errorHandler } from '../src/middleware/error-handler.ts';
 
 let server: Server;
 let baseUrl: string;
@@ -60,4 +62,26 @@ test('rejects malformed Claude analysis', () => {
   assert.equal(analysisSchema.safeParse({
     priority: 'CRITICAL', summary: 'A problem occurred.', nextActions: [],
   }).success, false);
+});
+
+test('logs unexpected failures without exposing error details or request data', async () => {
+  const app = express();
+  app.get('/failure', () => { throw new TypeError('secret-error-message'); });
+  app.use(errorHandler);
+  const failingServer = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => failingServer.once('listening', resolve));
+  const log = mock.method(console, 'error', () => {});
+  try {
+    const port = (failingServer.address() as AddressInfo).port;
+    const response = await fetch(`http://127.0.0.1:${port}/failure?password=secret-password`);
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: 'Internal server error.' });
+    assert.equal(log.mock.callCount(), 1);
+    const output = log.mock.calls[0]?.arguments.join(' ');
+    assert.equal(output, 'Request failed: TypeError.');
+    assert.doesNotMatch(output ?? '', /secret/);
+  } finally {
+    log.mock.restore();
+    await new Promise<void>((resolve, reject) => failingServer.close((error) => error ? reject(error) : resolve()));
+  }
 });

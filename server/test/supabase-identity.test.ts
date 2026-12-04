@@ -57,3 +57,41 @@ test('fails explicitly when provider configuration is missing or invalid', async
     if (previousUrl !== undefined) process.env['SUPABASE_URL'] = previousUrl;
   }
 });
+
+test('logs a safe hint for a provider email failure without logging registration secrets', async () => {
+  const previousUrl = process.env['SUPABASE_URL'];
+  const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  process.env['SUPABASE_URL'] = 'https://auth.example.test';
+  process.env['SUPABASE_PUBLISHABLE_KEY'] = 'test-publishable-key';
+  let requests = 0;
+  const fetchMock = mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return requests === 1
+      ? Response.json({ msg: 'Error sending confirmation email' }, { status: 500 })
+      : Response.json({ error_code: 'provider_failure', msg: 'sensitive-provider-message' }, { status: 400 });
+  });
+  const log = mock.method(console, 'error', () => {});
+
+  try {
+    await assert.rejects(supabaseIdentity.register('user@example.com', 'secret-password'), (error: unknown) =>
+      error instanceof HttpError && error.status === 502,
+    );
+    assert.equal(log.mock.callCount(), 1);
+    const output = log.mock.calls[0]?.arguments.join(' ');
+    assert.match(output ?? '', /registration failed with status 500 \(code: unknown; hint: email delivery failed\)/);
+    assert.doesNotMatch(output ?? '', /secret-password|user@example\.com|test-publishable-key/);
+    await assert.rejects(supabaseIdentity.register('user@example.com', 'secret-password'), (error: unknown) =>
+      error instanceof HttpError && error.status === 502,
+    );
+    const secondOutput = log.mock.calls[1]?.arguments.join(' ');
+    assert.match(secondOutput ?? '', /status 400 \(code: provider_failure; hint: none\)/);
+    assert.doesNotMatch(secondOutput ?? '', /sensitive-provider-message|secret-password|user@example\.com|test-publishable-key/);
+  } finally {
+    fetchMock.mock.restore();
+    log.mock.restore();
+    if (previousUrl === undefined) delete process.env['SUPABASE_URL'];
+    else process.env['SUPABASE_URL'] = previousUrl;
+    if (previousKey === undefined) delete process.env['SUPABASE_PUBLISHABLE_KEY'];
+    else process.env['SUPABASE_PUBLISHABLE_KEY'] = previousKey;
+  }
+});

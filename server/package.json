@@ -1,0 +1,28 @@
+{
+  "name": "strataflow-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.3 <23 || >=24.15.0 <25"
+  },
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env src/index.ts",
+    "build": "tsc",
+    "test": "node --test test/*.test.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:validate": "prisma validate"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.71.2",
+    "@prisma/client": "^6.19.0",
+    "express": "^5.1.0",
+    "zod": "^4.1.13"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.10.1",
+    "prisma": "^6.19.0",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,128 +1,174 @@
 # StrataFlow
-A multi-tenant cloud-native workflow and operations platform built with operations platform built with Angular, Typescript, Node.js, and PostgreSQL, featuring Claude AI integration fr automated ticket triage and document summarization.
 
-# StrataFlow — Full-Stack Cloud & AI Workflow Platform
+StrataFlow is a learning project for a multi-tenant operations platform. The
+goal is for teams to manage tickets in separate workspaces, with role-based
+access and optional Claude-assisted triage.
 
-**StrataFlow** is an enterprise-grade, multi-tenant operations and workflow platform built with **Angular**, **Node.js (TypeScript)**, **PostgreSQL**, and **Anthropic Claude AI**. It enables teams to manage operational tickets/records, enforce role-based access, and automate triage and summarization using structured LLM outputs.
+## Current checkpoint
 
----
+- Angular standalone application with a placeholder page.
+- Local Express API with a health check and a stateless Claude analysis endpoint.
+- Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
 
-## 1. Tech Stack & Cloud Architecture
+**This is not production-ready.** Sign-in, authorization, ticket CRUD, audit
+logging, migrations, demo data, and deployment are not implemented yet. The
+schema describes tenant relationships, but does not enforce access control:
+future database queries must be scoped and authorized by workspace.
 
-* **Frontend (`/client`):** Angular (v18/v19+ Standalone Components, Signals, Reactive Forms, TypeScript, Tailwind CSS) — *Hosted on Vercel*
-* **Backend (`/server`):** Node.js, TypeScript, Express (or NestJS), Zod validation — *Hosted on Render*
-* **Database & ORM:** PostgreSQL with Prisma ORM — *Hosted on Neon / Supabase (Free Tier)*
-* **AI & Automation Layer:** Anthropic Claude SDK (`@anthropic-ai/sdk`) with structured JSON outputs & Model Context Protocol (MCP) tools
-* **Authentication & Security:** JWT stored in `HttpOnly` secure cookies, Role-Based Access Control (`ADMIN`, `MEMBER`), CORS protection
+The analysis endpoint is **unauthenticated and local development only**. The
+server binds to `127.0.0.1` and refuses to start with `NODE_ENV=production`.
+Do not expose it through a proxy or deploy it. Calls send the supplied text to
+Anthropic and may incur costs; do not send sensitive data without appropriate
+authorization. Results are not saved and no audit record is created yet.
 
----
+## Local setup
 
-## 2. Coding Standards & Architectural Rules
+Use Node.js 24 LTS (at least 24.15.0), npm, and an existing PostgreSQL database.
+Keep credentials in `server/.env`, which is ignored by Git; never commit them.
+On Windows, install it with `nvm install 24.17.0`. Select the version through
+your normal shell setup or `nvm use 24.17.0` if your NVM symlink is configured.
+The checked-in `.nvmrc` records the project version but does not install it.
+NVM for Windows does not automatically read this file. If you use fnm's
+automatic version switching, install the version separately with
+`fnm install 24.17.0`.
 
-1. **Strict TypeScript:** No `any` types allowed across `/client` or `/server`. Share DTO interfaces where applicable.
-2. **Modern Angular Patterns:**
-   * Use **Standalone Components** only (no `NgModules`).
-   * Use **Angular Signals** (`signal`, `computed`, `effect`) for local and service-level state management.
-   * Use native control flow (`@if`, `@for`, `@switch`) instead of `*ngIf` / `*ngFor`.
-   * Use functional `HttpInterceptorFn` for attaching auth headers/credentials and global error handling, and functional `CanActivateFn` for route guards.
-3. **Layered Backend Architecture:**
-   * Separate concerns strictly: `Routes -> Controllers -> Services -> Repositories (Prisma)`.
-   * Validate all incoming `req.body`, `req.query`, and `req.params` using **Zod** schemas before hitting business logic.
-4. **AI Guardrails:**
-   * Never expose `ANTHROPIC_API_KEY` to the Angular client.
-   * Enforce strict JSON schema output or tool-use validation on all Claude responses before saving to PostgreSQL.
+### Server
 
----
+```powershell
+cd server
+npm install
+Copy-Item .env.example .env
+```
 
-## 3. Repository Structure
+Edit `.env` locally. Set `DATABASE_URL` to your PostgreSQL connection string,
+and set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` to your key and an available
+Claude model when you want to make real AI calls. A database is not required
+to start the API. AI requests return 503 until both AI settings are supplied.
+
+```powershell
+npm run prisma:validate
+npm run prisma:generate
+# When a development database is available, create and apply the first migration:
+npx prisma migrate dev --name init
+npm run dev
+```
+
+The API listens at `http://127.0.0.1:3000` by default. In another PowerShell:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:3000/api/health
+Invoke-RestMethod http://127.0.0.1:3000/api/analysis -Method Post `
+  -ContentType 'application/json' `
+  -Body '{"text":"A customer cannot access their account."}'
+```
+
+The analysis response contains `priority`, `summary`, and `nextActions`.
+Input and Claude's tool output are validated. The UI does not call this API yet.
+
+### Client
+
+```powershell
+cd client
+npm install
+npm start
+```
+
+Open the address printed by Angular. Run `npm run build` in either project
+and `npm test` in `server` to check the foundation.
+
+## Planned tech stack and cloud architecture
+
+- **Frontend (`client`):** Angular standalone components, signals, reactive
+  forms, TypeScript, and Tailwind CSS; planned hosting on Vercel. Tailwind has
+  not been configured yet.
+- **Backend (`server`):** Node.js, TypeScript, Express, and Zod validation;
+  planned hosting on Render.
+- **Database and ORM:** PostgreSQL and Prisma; Neon or Supabase free tier are
+  potential hosted database options. Prisma defines the schema and generates
+  a type-safe client; migrations apply schema changes to PostgreSQL.
+- **AI and automation:** Anthropic Claude SDK with validated structured JSON
+  output; Model Context Protocol (MCP) tools are a future possibility.
+- **Authentication and security:** planned JWTs in `HttpOnly`, secure cookies;
+  `ADMIN` and `MEMBER` roles; CORS protection and tenant-scoped access.
+
+## Coding standards and architectural rules
+
+1. **Strict TypeScript:** avoid `any` across client and server; share DTO
+   interfaces where appropriate.
+2. **Modern Angular:** use standalone components, signals for local and
+   service-level state, native control flow (`@if`, `@for`, `@switch`),
+   functional HTTP interceptors for credentials and global error handling,
+   and functional route guards.
+3. **Layered backend:** as the API grows, separate routes, controllers,
+   services, and Prisma repositories. Validate request bodies, query parameters,
+   and route parameters with Zod before business logic.
+4. **AI guardrails:** never expose `ANTHROPIC_API_KEY` to the client; validate
+   structured Claude output before storing it.
+
+## Intended repository structure
+
+The client and server scaffolds exist, but most feature directories below are
+planned rather than implemented.
 
 ```text
 strataflow/
-├── client/                         # Angular Standalone Frontend
+├── client/                        # Angular standalone frontend
 │   └── src/app/
-│       ├── core/
-│       │   ├── guards/             # AuthGuard, RoleGuard
-│       │   ├── interceptors/       # Auth & Global Error HTTP Interceptors
-│       │   ├── models/             # TypeScript interfaces (User, Workspace, Ticket)
-│       │   └── services/           # AuthService, ApiService, WorkspaceStore (Signals)
+│       ├── core/                  # Guards, interceptors, models, services
 │       ├── features/
-│       │   ├── auth/               # Login, Register, One-Click Demo Login
-│       │   ├── dashboard/          # Metrics overview & recent activity
-│       │   ├── tickets/            # CRUD list, detail view, AI triage panel
-│       │   └── settings/           # Workspace member & role management
-│       └── shared/                 # Reusable UI components (badges, modals, loaders)
-│
-├── server/                         # Node.js + TypeScript Backend
-│   ├── prisma/
-│   │   ├── schema.prisma           # PostgreSQL database models
-│   │   └── seed.ts                 # Pre-seeded demo workspace data
-│   └── src/
-│       ├── config/                 # Env validation (Zod), CORS, Prisma client
-│       ├── controllers/            # HTTP request/response handlers
-│       ├── middleware/             # JWT auth verification, RBAC, Zod validator, error handler
-│       ├── routes/                 # Express/Nest route definitions
-│       ├── schemas/                # Zod validation schemas
-│       ├── services/               # Business logic & Anthropic Claude AI service
-│       └── index.ts                # Server entry point
-│
+│       │   ├── auth/              # Login, registration, demo login
+│       │   ├── dashboard/         # Metrics and recent activity
+│       │   ├── tickets/           # List, detail, AI triage
+│       │   └── settings/          # Workspace members and roles
+│       └── shared/                # Reusable UI components
+├── server/
+│   ├── prisma/                    # Schema, migrations, future seed script
+│   └── src/                       # API, configuration, middleware and layers
 ├── .gitignore
 └── README.md
 ```
 
----
+## Phased implementation plan
 
-## 4. Phased Implementation Plan
+### Phase 1: Project setup and database foundation
 
-### Phase 1: Project Setup & Database Foundation
-- [ ] Initialize monorepo (`/client` with Angular CLI standalone, `/server` with Node + TypeScript).
-- [ ] Configure PostgreSQL on Neon/Supabase and connect via Prisma ORM.
-- [ ] Define `User`, `Workspace`, `WorkspaceMember`, `Ticket`, and `AiAuditLog` models in `schema.prisma`.
-- [ ] Create `seed.ts` script to populate a ready-to-use Demo Workspace for recruiters.
+- [x] Initialize Angular and Node/TypeScript projects.
+- [x] Define `User`, `Workspace`, `WorkspaceMember`, `Ticket`, and `AiAuditLog`
+  models in the Prisma schema.
+- [x] Add a local-only, stateless Claude analysis endpoint with validation.
+- [ ] Configure a PostgreSQL connection and create/apply the first migration.
+- [ ] Create a seed script with a demo workspace.
 
-### Phase 2: Authentication & Multi-Tenant Backend
-- [ ] Build `/api/auth/register`, `/api/auth/login`, `/api/auth/demo-login`, and `/api/auth/logout` endpoints.
+### Phase 2: Authentication and multi-tenant backend
+
+- [ ] Implement `/api/auth/register`, `/api/auth/login`, and
+  `/api/auth/logout`; registration creates a workspace and administrator
+  membership. Users may belong to multiple workspaces.
 - [ ] Implement JWT signing and verification using `HttpOnly` cookies.
-- [ ] Add middleware to ensure users can only query/modify records belonging to their `workspaceId`.
+- [ ] Ensure users can only query and modify data in authorized workspaces.
+- [ ] Add a demo login only after defining isolation, reset, and abuse controls.
 
-### Phase 3: Core CRUD & Angular Signal UI
-- [ ] Build RESTful `/api/tickets` endpoints (`GET`, `POST`, `PATCH`, `DELETE`) with Zod validation and pagination.
-- [ ] Build Angular `AuthService` and `TicketStore` using Angular Signals.
-- [ ] Create responsive Angular views: Login (with One-Click Demo button), Ticket Board/Table, and Ticket Detail drawer.
+### Phase 3: Core CRUD and Angular signals UI
 
-### Phase 4: Claude AI Triage & Summarization Integration
-- [ ] Create `AiService` on the backend using `@anthropic-ai/sdk`.
-- [ ] Build `POST /api/tickets/:id/analyze` endpoint to classify priority (`LOW`, `MEDIUM`, `HIGH`, `URGENT`), generate a 2-sentence executive summary, and suggest next actions.
-- [ ] Store AI outputs and token usage in `AiAuditLog` for observability.
-- [ ] Add an "AI Triage" trigger button and streaming/loading UI state in Angular.
+- [ ] Implement paginated `/api/tickets` REST endpoints (`GET`, `POST`,
+  `PATCH`, `DELETE`) with Zod validation.
+- [ ] Build Angular `AuthService` and `TicketStore` using signals.
+- [ ] Build login, ticket board/table, ticket detail drawer, dashboard, and
+  workspace member and role management views.
 
-### Phase 5: Cloud Deployment & Documentation
-- [ ] Deploy `/server` to Render with production environment variables.
-- [ ] Deploy `/client` to Vercel with production API environment URL.
-- [ ] Verify end-to-end CORS, cookie security (`SameSite=None; Secure`), and demo login flow.
+### Phase 4: Claude AI triage and summarization
 
----
+- [ ] Add an authorized `POST /api/tickets/:id/analyze` endpoint that classifies
+  priority (`LOW`, `MEDIUM`, `HIGH`, `URGENT`), produces a two-sentence
+  executive summary, and suggests next actions.
+- [ ] Store validated AI output and token usage in `AiAuditLog`, with suitable
+  rate limits and observability.
+- [ ] Add an AI triage trigger and streaming/loading state in Angular.
 
-## 5. Local Development Setup
+### Phase 5: Cloud deployment and documentation
 
-### Prerequisites
-* Node.js (v20+ LTS)
-* PostgreSQL connection string (Neon or Supabase)
-* Anthropic API Key (optional for Phase 4)
-
-### Backend Setup (`/server`)
-```bash
-cd server
-npm install
-cp .env.example .env   # Add DATABASE_URL, JWT_SECRET, ANTHROPIC_API_KEY
-npx prisma migrate dev --name init
-npx prisma db seed
-npm run dev
-```
-
-### Frontend Setup (`/client`)
-```bash
-cd client
-npm install
-ng serve
-```
-
+- [ ] Deploy the server to Render and the client to Vercel, with production
+  environment variables and an API URL.
+- [ ] Verify end-to-end CORS and cookie security, including
+  `SameSite=None; Secure` where cross-site cookies are required.
+- [ ] Verify the demo login flow after its security controls are implemented.

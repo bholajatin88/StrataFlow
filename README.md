@@ -55,9 +55,14 @@ npm run prisma:validate
 npm run prisma:generate
 # When a development database is available, create and apply the first migration.
 # Stop if Prisma proposes a reset of a database containing data you need.
-npx prisma migrate dev --name init
+npx --no-install prisma migrate dev --name init
+npm run prisma:generate
 npm run dev
 ```
+
+Run Prisma commands from `server`, where the project's Prisma version is
+installed. Prisma 7 reads database settings through `prisma.config.ts`, and
+does not regenerate the client automatically after migrations.
 
 The API listens at `http://127.0.0.1:3000` by default. In another PowerShell:
 

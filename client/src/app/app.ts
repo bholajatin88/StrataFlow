@@ -1,15 +1,16 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
+import { httpErrorMessage } from './core/http-error-message';
 import { AppView } from './core/models/app-view.model';
 import type { Session } from './core/models/session.model';
 import { createCredentialsForm, createVerificationForm } from './features/auth/forms/auth.forms';
 import { createWorkspaceForm } from './features/workspaces/forms/workspace.forms';
+import { TicketBoard } from './features/tickets/ticket-board';
 
 @Component({
   selector: 'app-root',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, TicketBoard],
   styleUrl: './app.css',
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -22,6 +23,11 @@ export class App implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
+  protected readonly selectedWorkspaceId = signal<string | null>(null);
+  protected readonly ticketBusy = signal(false);
+  protected readonly selectedWorkspaces = computed(() =>
+    this.auth.session()?.workspaces.filter((workspace) => workspace.id === this.selectedWorkspaceId()) ?? [],
+  );
 
   protected readonly loginForm = createCredentialsForm(this.forms);
   protected readonly registerForm = createCredentialsForm(this.forms);
@@ -37,10 +43,7 @@ export class App implements OnInit {
     this.error.set('');
     this.auth.restore().subscribe({
       next: (session) => this.showSession(session),
-      error: (error: unknown) => {
-        this.error.set(this.errorMessage(error));
-        this.view.set(AppView.Error);
-      },
+      error: () => this.view.set(AppView.Welcome),
     });
   }
 
@@ -124,20 +127,25 @@ export class App implements OnInit {
   }
 
   protected logout(): void {
-    if (this.busy()) return;
+    if (this.busy() || this.ticketBusy()) return;
     this.startRequest();
     this.auth.logout().subscribe({
       next: () => {
-        this.show(AppView.Login);
+        this.selectedWorkspaceId.set(null);
         this.notice.set('Signed out.');
-        this.busy.set(false);
+        this.restore();
       },
       error: (error: unknown) => this.requestFailed(error),
     });
   }
 
   private showSession(session: Session | null): void {
-    this.view.set(!session ? AppView.Login : session.needsWorkspace ? AppView.Workspace : AppView.Home);
+    this.selectedWorkspaceId.set(null);
+    if (!session) {
+      this.view.set(AppView.Welcome);
+    } else {
+      this.view.set(session.needsWorkspace ? AppView.Workspace : AppView.Home);
+    }
   }
 
   private startRequest(): void {
@@ -147,18 +155,7 @@ export class App implements OnInit {
   }
 
   private requestFailed(error: unknown): void {
-    this.error.set(this.errorMessage(error));
+    this.error.set(httpErrorMessage(error));
     this.busy.set(false);
-  }
-
-  private errorMessage(error: unknown): string {
-    if (error instanceof HttpErrorResponse) {
-      if (error.status === 0) return 'Cannot reach the server. Check that the local API is running.';
-      const body: unknown = error.error;
-      if (typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string') {
-        return body.error;
-      }
-    }
-    return 'Something went wrong. Please try again.';
   }
 }

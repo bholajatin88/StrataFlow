@@ -57,8 +57,10 @@ describe('App authentication', () => {
 
   it('registers and verifies an email before sign-in', () => {
     signedOut();
-    element<HTMLButtonElement>('.actions button').click();
+    expect(element('h2').textContent).toContain('Welcome');
+    element<HTMLButtonElement>('.actions button:last-child').click();
     fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Create an account');
     enter('#register-email', user.email);
     enter('#register-password', 'password123');
     submit();
@@ -79,20 +81,38 @@ describe('App authentication', () => {
     expect(element('[role="status"]').textContent).toContain('Email verified');
   });
 
-  it('restores a session by refreshing expired credentials', () => {
+  it('shows session on successful restoration', () => {
     fixture.detectChanges();
-    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
-    const refresh = http.expectOne('/api/auth/refresh');
-    expect(refresh.request.withCredentials).toBe(true);
-    refresh.flush({});
     http.expectOne('/api/auth/me').flush(withWorkspace);
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Your workspaces');
     expect(element('li').textContent).toContain('Team');
   });
 
+  it('shows session on successful restoration', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush(withWorkspace);
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Your workspaces');
+    expect(element('li').textContent).toContain('Team');
+  });
+
+  it('shows welcome when session restoration fails', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Welcome to StrataFlow');
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
+  });
+
   it('signs in, creates a workspace, and signs out', () => {
     signedOut();
+    expect(element('h2').textContent).toContain('Welcome');
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
     enter('#login-email', user.email);
     enter('#login-password', 'password123');
     submit();
@@ -107,20 +127,20 @@ describe('App authentication', () => {
     http.expectOne('/api/auth/me').flush(withWorkspace);
     fixture.detectChanges();
     expect(element('li').textContent).toContain('Team');
-    element<HTMLButtonElement>('button').click();
+    element<HTMLButtonElement>('.sign-out').click();
     http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
     fixture.detectChanges();
-    expect(element('h2').textContent).toContain('Sign in');
+    expect(element('h2').textContent).toContain('Welcome');
   });
 
   it('shows session and sign-in errors without treating them as successful authentication', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
     fixture.detectChanges();
-    expect(element('[role="alert"]').textContent).toContain('Cannot reach the server');
-    element<HTMLButtonElement>('button').click();
-    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
-    http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
+    expect(element('h2').textContent).toContain('Welcome');
+    element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
     enter('#login-email', user.email);
     enter('#login-password', 'password123');

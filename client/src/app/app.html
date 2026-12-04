@@ -18,6 +18,14 @@
         <h2 id="form-title">Checking your session</h2>
         <p>One moment...</p>
       }
+      @case (View.Welcome) {
+        <h2 id="form-title">Welcome to StrataFlow</h2>
+        <p>Organize your work, one workspace at a time.</p>
+        <div class="actions">
+          <button class="primary" type="button" [disabled]="busy()" (click)="show(View.Login)">Sign in</button>
+          <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Register)">Create an account</button>
+        </div>
+      }
       @case (View.Error) {
         <h2 id="form-title">Could not check your session</h2>
         <button type="button" (click)="restore()">Try again</button>
@@ -89,12 +97,19 @@
           <p>Signed in as {{ session.user.email }}</p>
           <ul>
             @for (workspace of session.workspaces; track workspace.id) {
-              <li>{{ workspace.name }} <span class="role">{{ workspace.role }}</span></li>
+              <li>
+                <button class="text-button" type="button" [disabled]="busy() || ticketBusy()" (click)="selectedWorkspaceId.set(workspace.id)">
+                  {{ workspace.name }}
+                </button>
+                <span class="role">{{ workspace.role }}</span>
+              </li>
             }
           </ul>
         }
-        <p>Ticket management will be added next.</p>
-        <button type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
+        <button class="sign-out" type="button" [disabled]="busy() || ticketBusy()" (click)="logout()">Sign out</button>
+        @for (workspace of selectedWorkspaces(); track workspace.id) {
+          <app-ticket-board [workspace]="workspace" (savingChange)="ticketBusy.set($event)" />
+        }
       }
     }
   </section>

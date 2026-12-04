@@ -1,4 +1,5 @@
 export enum AppView {
+  Welcome = 'welcome',
   Loading = 'loading',
   Login = 'login',
   Register = 'register',

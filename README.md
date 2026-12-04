@@ -6,15 +6,16 @@ access and optional Claude-assisted triage.
 
 ## Current checkpoint
 
-- Angular sign-in, email verification, and first-workspace setup UI.
+- Angular sign-in, email verification, first-workspace setup, and ticket
+  management UI.
 - Local Express API with a health check and a stateless Claude analysis endpoint.
 - Backend Supabase email/password authentication, email-code verification,
   HttpOnly session cookies, and verified-user workspace setup.
 - Workspace-scoped ticket CRUD with membership checks and pagination.
 - Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
 
-**This is not production-ready.** The ticket UI, member and role management,
-audit logging, demo data, and deployment are not implemented yet. Database
+**This is not production-ready.** Member and role management, audit logging,
+demo data, and deployment are not implemented yet. Database
 migration and live authentication integration still need verification. Ticket
 routes check workspace membership; future data access must also be scoped and
 authorized by workspace.
@@ -149,7 +150,10 @@ Open `http://127.0.0.1:4200` (or the address printed by Angular) and ensure
 `CLIENT_ORIGIN` matches it exactly. Angular's local development server proxies
 `/api` requests to `http://127.0.0.1:3000`; start the API separately. Create an
 account, enter the emailed code, sign in, and create your first workspace.
-The workspace screen lists memberships; ticket management UI is still planned.
+Choose a workspace to list, create, edit, or delete its tickets. Deleting a
+ticket also deletes its related AI audit logs. The ticket list is paginated;
+because the API does not return a total count, a full page may lead to an
+empty next page.
 Run `npm run build` in either project and `npm test -- --watch=false` in
 `client` or `npm test` in `server` to check the foundation.
 
@@ -237,7 +241,8 @@ strataflow/
 - [ ] Verify ticket CRUD and isolation against a real development database.
 - [x] Build Angular `AuthService` using signals.
 - [ ] Build Angular `TicketStore` using signals.
-- [ ] Build ticket board/table, ticket detail drawer, dashboard, and
+- [x] Build a basic ticket list with create, edit, and delete forms.
+- [ ] Build a ticket detail drawer, dashboard, and
   workspace member and role management views.
 
 ### Phase 4: Claude AI triage and summarization

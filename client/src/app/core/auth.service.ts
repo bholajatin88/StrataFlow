@@ -52,7 +52,7 @@ export class AuthService {
     return this.withRefresh(() => this.http.get<Session>('/api/auth/me'));
   }
 
-  private withRefresh<T>(request: () => Observable<T>): Observable<T> {
+  withRefresh<T>(request: () => Observable<T>): Observable<T> {
     return request().pipe(
       catchError((error: unknown) => {
         if (!(error instanceof HttpErrorResponse) || error.status !== 401) return throwError(() => error);

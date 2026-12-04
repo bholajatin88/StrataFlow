@@ -1,6 +1,11 @@
 import type { ErrorRequestHandler } from 'express';
+import { HttpError } from '../errors/http-error.ts';
 
 export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
+  if (error instanceof HttpError) {
+    res.status(error.status).json({ error: error.message });
+    return;
+  }
   if (error instanceof SyntaxError && 'body' in error) {
     res.status(400).json({ error: 'Invalid JSON.' });
     return;

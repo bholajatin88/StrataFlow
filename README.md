@@ -8,12 +8,15 @@ access and optional Claude-assisted triage.
 
 - Angular standalone application with a placeholder page.
 - Local Express API with a health check and a stateless Claude analysis endpoint.
+- Backend Supabase email/password authentication, email-code verification,
+  HttpOnly session cookies, and verified-user workspace setup.
+- Workspace-scoped ticket CRUD with membership checks and pagination.
 - Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
 
-**This is not production-ready.** Sign-in, authorization, ticket CRUD, audit
-logging, migrations, demo data, and deployment are not implemented yet. The
-schema describes tenant relationships, but does not enforce access control:
-future database queries must be scoped and authorized by workspace.
+**This is not production-ready.** The sign-in and ticket UI, member and role
+management, audit logging, migrations, demo data, and deployment are not
+implemented yet. Ticket routes check workspace membership; future data access
+must also be scoped and authorized by workspace.
 
 The analysis endpoint is **unauthenticated and local development only**. The
 server binds to `127.0.0.1` and refuses to start with `NODE_ENV=production`.
@@ -37,18 +40,21 @@ automatic version switching, install the version separately with
 ```powershell
 cd server
 npm install
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Edit `.env` locally. Set `DATABASE_URL` to your PostgreSQL connection string,
-and set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` to your key and an available
-Claude model when you want to make real AI calls. A database is not required
-to start the API. AI requests return 503 until both AI settings are supplied.
+Edit `.env` locally. Set `DATABASE_URL` to your PostgreSQL connection string.
+For authentication, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and
+`CLIENT_ORIGIN` to your Supabase project URL, publishable key, and exact
+frontend origin. Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` only when you
+want to make real Claude calls. A database is not required to start the API;
+workspace setup and session membership lookup do require one.
 
 ```powershell
 npm run prisma:validate
 npm run prisma:generate
-# When a development database is available, create and apply the first migration:
+# When a development database is available, create and apply the first migration.
+# Stop if Prisma proposes a reset of a database containing data you need.
 npx prisma migrate dev --name init
 npm run dev
 ```
@@ -65,24 +71,71 @@ Invoke-RestMethod http://127.0.0.1:3000/api/analysis -Method Post `
 The analysis response contains `priority`, `summary`, and `nextActions`.
 Input and Claude's tool output are validated. The UI does not call this API yet.
 
+### Authentication checkpoint
+
+Supabase handles passwords and verifies identities; Neon/PostgreSQL stores
+workspace memberships. In Supabase, enable **Confirm email** and configure the
+sign-up email template to show the six-digit `{{ .Token }}` code instead of
+the default confirmation link. Configure email delivery and rate limits in
+Supabase. Do not put a service-role key in the application.
+Supabase's default email service is restricted to project team addresses and
+has a low sending limit. Configure a custom SMTP provider before testing with
+other addresses; see [Supabase SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp).
+
+The local flow is:
+
+1. `POST /api/auth/register` with JSON `email` and `password`.
+2. `POST /api/auth/verify-email` with JSON `email` and the six-digit `code`.
+3. `POST /api/auth/login` with JSON `email` and `password`.
+4. `GET /api/auth/me` reports the verified user and whether workspace setup
+   is needed. `POST /api/auth/workspace` with JSON `name` creates the first
+   workspace and admin membership together.
+5. `POST /api/auth/refresh` renews the cookies; `POST /api/auth/logout`
+   clears them and asks Supabase to revoke the session.
+
+The frontend is not implemented yet. These endpoints require a working
+Supabase project; workspace operations also require migrated PostgreSQL.
+Authentication tests use mocked providers and do not contact either service.
+Password recovery and resending verification codes are not implemented yet.
+
+For local development, use the same host (`127.0.0.1`) for the frontend and
+API. Requests to the auth API must include credentials, and state-changing
+requests must send an `Origin` matching `CLIENT_ORIGIN`. Cookies are HttpOnly
+and SameSite=Strict, but not Secure on local HTTP. The server is deliberately
+local-only: production requires HTTPS/Secure cookies, a deployment-specific
+origin and CSRF review, and a strategy for cross-site browser restrictions.
+Logout revokes the Supabase session's refresh token; already-issued access
+tokens can remain usable until they expire.
+
+### Ticket API
+
+After signing in and completing workspace setup, use
+`/api/workspaces/:workspaceId/tickets` to list or create tickets. The list
+accepts `page` (default 1) and `limit` (default 20, maximum 100). Use
+`/api/workspaces/:workspaceId/tickets/:ticketId` to get, update, or delete a
+ticket. `ADMIN` and `MEMBER` workspace members can manage tickets; requests
+from non-members return 404. Ticket lookups and changes are always scoped to
+the requested workspace. State-changing requests require the configured Origin.
+
+Ticket creation requires `title` and `description`; `status` and `priority`
+are optional. Updates accept any non-empty subset of those fields. Tests mock
+identity and persistence; database integration must still be verified.
+
 ### How the backend is organized
 
 - **Routes** map API URLs to controllers.
 - **Controllers** validate requests and translate service results into HTTP
   responses; **schemas** define the expected input and output.
-- **Services** contain the analysis logic and call Claude.
+- **Services** contain application logic and call Claude or Supabase.
+- **Repositories** isolate Prisma workspace and ticket queries.
 - **Middleware** handles malformed requests and unexpected errors centrally.
-
-There is no repository layer yet: the current analysis endpoint does not read
-or write the database. Prisma repositories will be added when needed for
-authentication and tickets.
 
 ### Client
 
 ```powershell
 cd client
 npm install
-npm start
+npm start -- --host 127.0.0.1
 ```
 
 Open the address printed by Angular. Run `npm run build` in either project
@@ -100,8 +153,9 @@ and `npm test` in `server` to check the foundation.
   a type-safe client; migrations apply schema changes to PostgreSQL.
 - **AI and automation:** Anthropic Claude SDK with validated structured JSON
   output; Model Context Protocol (MCP) tools are a future possibility.
-- **Authentication and security:** planned JWTs in `HttpOnly`, secure cookies;
-  `ADMIN` and `MEMBER` roles; CORS protection and tenant-scoped access.
+- **Authentication and security:** Supabase Auth and backend-managed HttpOnly
+  cookies; planned production-secure cookies, `ADMIN` and `MEMBER` roles,
+  CORS protection and tenant-scoped access.
 
 ## Coding standards and architectural rules
 
@@ -153,17 +207,20 @@ strataflow/
 
 ### Phase 2: Authentication and multi-tenant backend
 
-- [ ] Implement `/api/auth/register`, `/api/auth/login`, and
-  `/api/auth/logout`; registration creates a workspace and administrator
-  membership. Users may belong to multiple workspaces.
-- [ ] Implement JWT signing and verification using `HttpOnly` cookies.
-- [ ] Ensure users can only query and modify data in authorized workspaces.
+- [x] Implement backend registration, email-code verification, login, refresh,
+  logout, and first-workspace setup using Supabase and HttpOnly cookies.
+- [ ] Integrate and verify the flow with real Supabase and PostgreSQL services
+  and build the Angular sign-in and onboarding UI.
+- [ ] Complete production cookie, CSRF, and session security review.
+- [ ] Extend workspace authorization to all future tenant data and add
+  admin-only member management.
 - [ ] Add a demo login only after defining isolation, reset, and abuse controls.
 
 ### Phase 3: Core CRUD and Angular signals UI
 
-- [ ] Implement paginated `/api/tickets` REST endpoints (`GET`, `POST`,
+- [x] Implement paginated workspace-scoped ticket endpoints (`GET`, `POST`,
   `PATCH`, `DELETE`) with Zod validation.
+- [ ] Verify ticket CRUD and isolation against a real development database.
 - [ ] Build Angular `AuthService` and `TicketStore` using signals.
 - [ ] Build login, ticket board/table, ticket detail drawer, dashboard, and
   workspace member and role management views.

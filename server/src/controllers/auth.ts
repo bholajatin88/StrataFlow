@@ -1,0 +1,84 @@
+import type { CookieOptions, Request, Response } from 'express';
+import { HttpError } from '../errors/http-error.ts';
+import { accessCookie, readCookie, refreshCookie } from '../middleware/cookies.ts';
+import { requireJson } from '../middleware/json.ts';
+import { credentialsSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
+import type { AuthService } from '../services/auth.ts';
+import type { IdentitySession } from '../services/identity.ts';
+
+const accessOptions: CookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api' };
+const refreshOptions: CookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api/auth' };
+
+function setSession(res: Response, session: IdentitySession): void {
+  res.cookie(accessCookie, session.accessToken, { ...accessOptions, maxAge: session.expiresIn * 1000 });
+  res.cookie(refreshCookie, session.refreshToken, refreshOptions);
+}
+
+export function createAuthController(auth: AuthService) {
+  return {
+    async register(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = credentialsSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid email and a password of 8 to 128 characters.');
+      await auth.identity.register(input.data.email, input.data.password);
+      res.status(202).json({ message: 'If registration is available, check your email for a verification code.' });
+    },
+
+    async verifyEmail(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = verificationSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid email and six-digit verification code.');
+      await auth.identity.verifyEmail(input.data.email, input.data.code);
+      res.json({ message: 'Email verified. You can now sign in.' });
+    },
+
+    async login(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = credentialsSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid email and password.');
+      const session = await auth.identity.login(input.data.email, input.data.password);
+      setSession(res, session);
+      res.json({ user: session.user });
+    },
+
+    async me(req: Request, res: Response): Promise<void> {
+      const accessToken = readCookie(req, accessCookie);
+      if (!accessToken) throw new HttpError(401, 'Sign in is required.');
+      res.json(await auth.currentUser(accessToken));
+    },
+
+    async refresh(req: Request, res: Response): Promise<void> {
+      const refreshToken = readCookie(req, refreshCookie);
+      if (!refreshToken) throw new HttpError(401, 'Sign in is required.');
+      const session = await auth.identity.refresh(refreshToken);
+      setSession(res, session);
+      res.json({ user: session.user });
+    },
+
+    async logout(req: Request, res: Response): Promise<void> {
+      try {
+        let accessToken = readCookie(req, accessCookie);
+        const refreshToken = readCookie(req, refreshCookie);
+        if (!accessToken && refreshToken) {
+          accessToken = (await auth.identity.refresh(refreshToken)).accessToken;
+        }
+        if (accessToken) await auth.identity.logout(accessToken);
+      } finally {
+        res.clearCookie(accessCookie, accessOptions);
+        res.clearCookie(refreshCookie, refreshOptions);
+      }
+      res.status(204).end();
+    },
+
+    async setupWorkspace(req: Request, res: Response): Promise<void> {
+      const accessToken = readCookie(req, accessCookie);
+      if (!accessToken) throw new HttpError(401, 'Sign in is required.');
+      requireJson(req);
+      const input = workspaceSetupSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a workspace name of 1 to 100 characters.');
+      const user = await auth.identity.getUser(accessToken);
+      const workspace = await auth.createFirstWorkspace(user, input.data.name);
+      res.status(201).json({ workspace });
+    },
+  };
+}

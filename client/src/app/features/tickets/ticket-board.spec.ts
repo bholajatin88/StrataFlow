@@ -82,6 +82,9 @@ describe('Ticket management', () => {
     initial.flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.querySelector('app-ticket-board form')).toBeNull();
+    click('Create ticket');
+    expect(fixture.nativeElement.querySelector('.ticket-list')).toBeNull();
     enter('#ticket-title', 'First issue');
     enter('#ticket-description', 'Details');
     submit();
@@ -92,8 +95,11 @@ describe('Ticket management', () => {
     create.flush({ ticket }, { status: 201, statusText: 'Created' });
     expectPage('workspace-1', 1).flush({ tickets: [ticket], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-ticket-board form')).toBeNull();
 
     click('Edit');
+    expect(element<HTMLInputElement>('#ticket-title').value).toBe('First issue');
+    expect(fixture.nativeElement.querySelector('.ticket-list')).toBeNull();
     enter('#ticket-title', 'Updated issue');
     submit();
     const update = http.expectOne('/api/workspaces/workspace-1/tickets/ticket-1');
@@ -102,6 +108,7 @@ describe('Ticket management', () => {
     update.flush({ ticket: { ...ticket, title: 'Updated issue' } });
     expectPage('workspace-1', 1).flush({ tickets: [{ ...ticket, title: 'Updated issue' }], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
+    expect(element('.ticket-list').textContent).toContain('Updated issue');
 
     click('Delete');
     expect(element('app-ticket-board').textContent).toContain('related AI audit logs');
@@ -115,6 +122,7 @@ describe('Ticket management', () => {
     expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
     expect(element('[role="status"]').textContent).toContain('Ticket deleted');
+    expect(element('.ticket-list').textContent).not.toContain('Updated issue');
   });
 
   it('discards an old workspace request when switching workspaces', () => {
@@ -132,6 +140,7 @@ describe('Ticket management', () => {
     click('Team A');
     expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });
     fixture.detectChanges();
+    click('Create ticket');
     enter('#ticket-title', '   ');
     enter('#ticket-description', 'Details');
     submit();
@@ -148,6 +157,52 @@ describe('Ticket management', () => {
     expect(element('[role="alert"]').textContent).toContain('Could not create ticket.');
     expect(element<HTMLInputElement>('#ticket-title').value).toBe('An issue');
     expect(element<HTMLButtonElement>('.sign-out').disabled).toBe(false);
+  });
+
+  it('returns from ticket forms to the list and clears the draft', () => {
+    click('Team A');
+    expectPage('workspace-1', 1).flush({ tickets: [ticket], page: 1, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    click('Create ticket');
+    enter('#ticket-title', 'Draft');
+    click('\u2190 Back to tickets');
+    expect(fixture.nativeElement.querySelector('app-ticket-board form')).toBeNull();
+    expect(element('.ticket-list').textContent).toContain('First issue');
+    click('Create ticket');
+    expect(element<HTMLInputElement>('#ticket-title').value).toBe('');
+    click('\u2190 Back to tickets');
+    click('Edit');
+    enter('#ticket-title', 'Unsaved change');
+    click('\u2190 Back to tickets');
+    expect(element('.ticket-list').textContent).toContain('First issue');
+    click('Edit');
+    expect(element<HTMLInputElement>('#ticket-title').value).toBe('First issue');
+  });
+
+  it('shows full ticket details and edits from the details view', () => {
+    click('Team A');
+    const longTicket = { ...ticket, description: `First line\n${'Details '.repeat(100)}last line` };
+    expectPage('workspace-1', 1).flush({ tickets: [longTicket], page: 1, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    click('View');
+    expect(fixture.nativeElement.querySelector('.ticket-list')).toBeNull();
+    expect(element('.ticket-details .description').textContent).toBe(longTicket.description);
+    expect(element('.ticket-details').textContent).toContain('MEDIUM');
+    click('Edit ticket');
+    expect(element<HTMLTextAreaElement>('#ticket-description').value).toBe(longTicket.description);
+    enter('#ticket-title', 'Unsaved');
+    click('\u2190 Back to ticket');
+    expect(element('.ticket-details').textContent).toContain('First issue');
+    click('Edit ticket');
+    enter('#ticket-title', 'Saved from details');
+    submit();
+    http.expectOne('/api/workspaces/workspace-1/tickets/ticket-1').flush({ ticket: { ...longTicket, title: 'Saved from details' } });
+    expectPage('workspace-1', 1).flush({ tickets: [{ ...longTicket, title: 'Saved from details' }], page: 1, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    expect(element('.ticket-list').textContent).toContain('Saved from details');
+    click('View');
+    click('\u2190 Back to tickets');
+    expect(element('.ticket-list').textContent).toContain('Saved from details');
   });
 
   it('refreshes an expired session and retries the requested page after a load error', () => {

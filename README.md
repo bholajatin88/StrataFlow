@@ -220,7 +220,10 @@ Open `http://127.0.0.1:4200` (or the address printed by Angular) and ensure
 `CLIENT_ORIGIN` matches it exactly. Angular's local development server proxies
 `/api` requests to `http://127.0.0.1:3000`; start the API separately. Create an
 account, enter the emailed code, sign in, and create your first workspace.
-Choose a workspace to list, create, edit, or delete its tickets. Deleting a
+Choose a workspace to list, create, view, edit, or delete its tickets. Select
+**View** to read the full ticket, or **Create ticket** or **Edit** to open a
+separate form view. Use the back button to return. The list reloads after a
+successful change. Deleting a
 ticket also deletes its related AI audit logs. The ticket list is paginated;
 the API reports whether another page exists without returning a total count.
 

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, inject, input, output, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { httpErrorMessage } from '../../core/http-error-message';
@@ -20,6 +20,10 @@ export class TicketBoard implements OnInit {
   readonly savingChange = output<boolean>();
   private readonly service = inject(TicketService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  private readonly titleInput = viewChild<ElementRef<HTMLInputElement>>('ticketTitle');
+  private readonly createButton = viewChild<ElementRef<HTMLButtonElement>>('createButton');
+  private readonly detailsHeading = viewChild<ElementRef<HTMLHeadingElement>>('detailsHeading');
   protected readonly form = createTicketForm(inject(NonNullableFormBuilder));
   protected readonly statuses = ticketStatuses;
   protected readonly priorities = ticketPriorities;
@@ -30,6 +34,8 @@ export class TicketBoard implements OnInit {
   protected readonly loading = signal(false);
   protected readonly listError = signal(false);
   protected readonly busy = signal(false);
+  protected readonly formOpen = signal(false);
+  protected readonly viewedTicket = signal<Ticket | null>(null);
   protected readonly editingId = signal<string | null>(null);
   protected readonly deletingId = signal<string | null>(null);
   protected readonly error = signal('');
@@ -48,7 +54,7 @@ export class TicketBoard implements OnInit {
     this.service.list(this.workspace().id, page).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
         if (result.page !== this.page()) {
-          if (this.editingId()) this.cancelEdit();
+          if (this.editingId()) this.closeForm();
           this.deletingId.set(null);
         }
         this.tickets.set(result.tickets);
@@ -75,11 +81,39 @@ export class TicketBoard implements OnInit {
     });
     this.error.set('');
     this.notice.set('');
+    this.openForm();
   }
 
-  protected cancelEdit(): void {
+  protected viewTicket(ticket: Ticket): void {
+    this.viewedTicket.set(ticket);
+    this.deletingId.set(null);
+    this.error.set('');
+    this.notice.set('');
+    afterNextRender(() => this.detailsHeading()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected openForm(): void {
+    this.formOpen.set(true);
+    afterNextRender(() => this.titleInput()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected closeForm(): void {
     this.editingId.set(null);
     this.form.reset();
+    this.formOpen.set(false);
+  }
+
+  protected backFromForm(): void {
+    this.closeForm();
+    afterNextRender(() => {
+      if (this.viewedTicket()) this.detailsHeading()?.nativeElement.focus();
+      else this.createButton()?.nativeElement.focus();
+    }, { injector: this.injector });
+  }
+
+  protected backToTickets(): void {
+    this.viewedTicket.set(null);
+    afterNextRender(() => this.createButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected save(): void {
@@ -99,7 +133,8 @@ export class TicketBoard implements OnInit {
       : this.service.create(this.workspace().id, input);
     request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
-        this.cancelEdit();
+        this.closeForm();
+        this.viewedTicket.set(null);
         this.notice.set(editingId ? 'Ticket updated.' : 'Ticket created.');
         this.busy.set(false);
         this.savingChange.emit(false);
@@ -118,7 +153,7 @@ export class TicketBoard implements OnInit {
     this.service.remove(this.workspace().id, ticketId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.deletingId.set(null);
-        if (this.editingId() === ticketId) this.cancelEdit();
+        if (this.editingId() === ticketId) this.closeForm();
         this.notice.set('Ticket deleted.');
         this.busy.set(false);
         this.savingChange.emit(false);

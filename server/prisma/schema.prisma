@@ -26,9 +26,8 @@ enum TicketPriority {
 }
 
 model User {
-  id           String            @id @default(cuid())
+  id           String            @id
   email        String            @unique
-  passwordHash String
   createdAt    DateTime          @default(now())
   memberships  WorkspaceMember[]
 }

@@ -65,6 +65,18 @@ Invoke-RestMethod http://127.0.0.1:3000/api/analysis -Method Post `
 The analysis response contains `priority`, `summary`, and `nextActions`.
 Input and Claude's tool output are validated. The UI does not call this API yet.
 
+### How the backend is organized
+
+- **Routes** map API URLs to controllers.
+- **Controllers** validate requests and translate service results into HTTP
+  responses; **schemas** define the expected input and output.
+- **Services** contain the analysis logic and call Claude.
+- **Middleware** handles malformed requests and unexpected errors centrally.
+
+There is no repository layer yet: the current analysis endpoint does not read
+or write the database. Prisma repositories will be added when needed for
+authentication and tickets.
+
 ### Client
 
 ```powershell

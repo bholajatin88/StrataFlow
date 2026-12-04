@@ -3,7 +3,8 @@ import { after, before, test } from 'node:test';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { createApp } from '../src/app.ts';
-import { AiConfigurationError, analysisSchema } from '../src/analysis.ts';
+import { analysisSchema } from '../src/schemas/analysis.ts';
+import { AiConfigurationError } from '../src/services/analysis.ts';
 
 let server: Server;
 let baseUrl: string;

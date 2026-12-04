@@ -22,6 +22,7 @@ const records: Ticket[] = [{
 
 const identity: IdentityProvider = {
   async register() { throw new Error('Not used in this test.'); },
+  async resendVerification() { throw new Error('Not used in this test.'); },
   async verifyEmail() { throw new Error('Not used in this test.'); },
   async login() { throw new Error('Not used in this test.'); },
   async getUser(token) {

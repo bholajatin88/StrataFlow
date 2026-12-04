@@ -78,6 +78,14 @@ export const supabaseIdentity: IdentityProvider = {
     }
   },
 
+  async resendVerification(email) {
+    const { error } = await client().auth.resend({ type: 'signup', email });
+    if (error) {
+      if (error.status === 429) throw new HttpError(429, 'Too many verification requests. Please try again later.');
+      providerFailure('verification resend', error);
+    }
+  },
+
   async login(email, password) {
     const { data, error } = await client().auth.signInWithPassword({ email, password });
     if (error) {

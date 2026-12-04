@@ -17,6 +17,10 @@ export class AuthService {
     return this.http.post('/api/auth/verify-email', { email, code }).pipe(map(() => undefined));
   }
 
+  resendVerification(email: string): Observable<void> {
+    return this.http.post('/api/auth/resend-verification', { email }).pipe(map(() => undefined));
+  }
+
   login(email: string, password: string): Observable<Session> {
     return this.http.post('/api/auth/login', { email, password }).pipe(
       switchMap(() => this.loadSession()),

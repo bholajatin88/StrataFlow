@@ -2,6 +2,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { App } from '../../app';
+import { apiTimeoutInterceptor } from '../../core/api-timeout.interceptor';
 import { credentialsInterceptor } from '../../core/credentials.interceptor';
 
 describe('Ticket management', () => {
@@ -63,7 +64,7 @@ describe('Ticket management', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [provideHttpClient(withInterceptors([credentialsInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([credentialsInterceptor, apiTimeoutInterceptor])), provideHttpClientTesting()],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(App);

@@ -2,7 +2,7 @@ import type { CookieOptions, Request, Response } from 'express';
 import { HttpError } from '../errors/http-error.ts';
 import { accessCookie, readCookie, refreshCookie } from '../middleware/cookies.ts';
 import { requireJson } from '../middleware/json.ts';
-import { credentialsSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
+import { credentialsSchema, resendVerificationSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
 import type { AuthService } from '../services/auth.ts';
 import type { IdentitySession } from '../services/identity.ts';
 
@@ -27,9 +27,17 @@ export function createAuthController(auth: AuthService) {
     async verifyEmail(req: Request, res: Response): Promise<void> {
       requireJson(req);
       const input = verificationSchema.safeParse(req.body);
-      if (!input.success) throw new HttpError(400, 'Provide a valid email and six-digit verification code.');
+      if (!input.success) throw new HttpError(400, 'Provide a valid email and a verification code of 6 to 10 digits.');
       await auth.identity.verifyEmail(input.data.email, input.data.code);
       res.json({ message: 'Email verified. You can now sign in.' });
+    },
+
+    async resendVerification(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = resendVerificationSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid email address.');
+      await auth.identity.resendVerification(input.data.email);
+      res.status(202).json({ message: 'If the address is eligible, check your email for a verification code.' });
     },
 
     async login(req: Request, res: Response): Promise<void> {

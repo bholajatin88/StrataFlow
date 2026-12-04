@@ -1,7 +1,11 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { of, throwError } from 'rxjs';
+import { vi } from 'vitest';
 import { App } from './app';
+import { apiTimeoutInterceptor } from './core/api-timeout.interceptor';
+import { AuthService } from './core/auth.service';
 import { credentialsInterceptor } from './core/credentials.interceptor';
 
 describe('App authentication', () => {
@@ -45,7 +49,7 @@ describe('App authentication', () => {
     await TestBed.configureTestingModule({
       imports: [App],
       providers: [
-        provideHttpClient(withInterceptors([credentialsInterceptor])),
+        provideHttpClient(withInterceptors([credentialsInterceptor, apiTimeoutInterceptor])),
         provideHttpClientTesting(),
       ],
     }).compileComponents();
@@ -71,14 +75,68 @@ describe('App authentication', () => {
     fixture.detectChanges();
 
     expect(element<HTMLInputElement>('#verify-email').value).toBe(user.email);
-    enter('#verify-code', '123456');
+    enter('#verify-code', '00123456');
     submit();
     const verification = http.expectOne('/api/auth/verify-email');
-    expect(verification.request.body).toEqual({ email: user.email, code: '123456' });
+    expect(verification.request.body).toEqual({ email: user.email, code: '00123456' });
     verification.flush({});
     fixture.detectChanges();
     expect(element<HTMLInputElement>('#login-email').value).toBe(user.email);
     expect(element('[role="status"]').textContent).toContain('Email verified');
+  });
+
+  it('lets a returning user resend a verification code using only their email', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    fixture.detectChanges();
+    expect(element('section').textContent).toContain('expire one hour');
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    const resend = buttons.find((button) => button.textContent?.trim() === 'Resend verification code');
+    if (!resend) throw new Error('Missing resend button');
+    resend.click();
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('valid email');
+    http.expectNone('/api/auth/resend-verification');
+
+    enter('#verify-email', user.email);
+    resend.click();
+    const request = http.expectOne('/api/auth/resend-verification');
+    expect(request.request.body).toEqual({ email: user.email });
+    request.flush({}, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+    expect(element('[role="status"]').textContent).toContain('If the address is eligible');
+
+    resend.click();
+    http.expectOne('/api/auth/resend-verification').flush(
+      { error: 'Too many verification requests. Please try again later.' },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('Too many verification requests');
+  });
+
+  it('accepts a 10-digit code and rejects invalid code lengths or characters', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    fixture.detectChanges();
+    enter('#verify-email', user.email);
+    expect(element<HTMLInputElement>('#verify-code').maxLength).toBe(10);
+    for (const code of ['12345', '12345678901', '12345a']) {
+      enter('#verify-code', code);
+      submit();
+      http.expectNone('/api/auth/verify-email');
+    }
+    enter('#verify-code', '0012345678');
+    submit();
+    const request = http.expectOne('/api/auth/verify-email');
+    expect(request.request.body).toEqual({ email: user.email, code: '0012345678' });
+    request.flush({});
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
   });
 
   it('shows session on successful restoration', () => {
@@ -105,6 +163,21 @@ describe('App authentication', () => {
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Sign in');
+  });
+
+  it('shows a session timeout and allows retrying', () => {
+    vi.spyOn(TestBed.inject(AuthService), 'restore')
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({
+        status: 0,
+        error: new DOMException('Request timed out', 'TimeoutError'),
+      })))
+      .mockReturnValueOnce(of(null));
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('timed out');
+    expect(element('h2').textContent).toContain('Could not check your session');
+    element<HTMLButtonElement>('button').click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Welcome');
   });
 
   it('signs in, creates a workspace, and signs out', () => {

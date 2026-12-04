@@ -17,15 +17,22 @@ const session: IdentitySession = {
   expiresIn: 3600,
 };
 let registered = false;
+let resentEmail: string | undefined;
 let verified = false;
+let verifiedCode: string | undefined;
 let loggedOut = false;
 let membership: WorkspaceMembership | undefined;
 
 const identity: IdentityProvider = {
   async register(email) { registered = email === user.email; },
+  async resendVerification(email) {
+    if (email === 'limited@example.com') throw new HttpError(429, 'Too many verification requests. Please try again later.');
+    resentEmail = email;
+  },
   async verifyEmail(email, code) {
-    if (email !== user.email || code !== '123456') throw new HttpError(400, 'Invalid code.');
+    if (email !== user.email) throw new HttpError(400, 'Invalid code.');
     verified = true;
+    verifiedCode = code;
   },
   async login(email, password) {
     if (email !== user.email || password !== 'valid-password') throw new HttpError(401, 'Invalid credentials.');
@@ -75,6 +82,25 @@ test('registers without starting a session', async () => {
   assert.equal(response.headers.get('set-cookie'), null);
 });
 
+test('resends verification with validated email and handles rate limits', async () => {
+  const resend = (body: object, suppliedOrigin = origin) => fetch(`${baseUrl}/resend-verification`, {
+    method: 'POST',
+    headers: { Origin: suppliedOrigin, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const response = await resend({ email: 'USER@example.com' });
+  assert.equal(response.status, 202);
+  assert.equal(resentEmail, 'user@example.com');
+  assert.deepEqual(await response.json(), {
+    message: 'If the address is eligible, check your email for a verification code.',
+  });
+  assert.equal(response.headers.get('set-cookie'), null);
+  assert.equal((await resend({ email: 'invalid' })).status, 400);
+  assert.equal((await resend({ email: user.email, extra: true })).status, 400);
+  assert.equal((await resend({ email: user.email }, 'http://attacker.example')).status, 403);
+  assert.equal((await resend({ email: 'limited@example.com' })).status, 429);
+});
+
 test('verifies an email code without issuing a session', async () => {
   const response = await fetch(`${baseUrl}/verify-email`, {
     method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
@@ -83,11 +109,21 @@ test('verifies an email code without issuing a session', async () => {
   assert.equal(response.status, 200);
   assert.equal(verified, true);
   assert.equal(response.headers.get('set-cookie'), null);
-  const invalid = await fetch(`${baseUrl}/verify-email`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: user.email, code: 'invalid' }),
-  });
-  assert.equal(invalid.status, 400);
+  for (const code of ['00123456', '0012345678']) {
+    const accepted = await fetch(`${baseUrl}/verify-email`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: user.email, code }),
+    });
+    assert.equal(accepted.status, 200);
+    assert.equal(verifiedCode, code);
+  }
+  for (const code of ['12345', '12345678901', '12345a']) {
+    const invalid = await fetch(`${baseUrl}/verify-email`, {
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: user.email, code }),
+    });
+    assert.equal(invalid.status, 400);
+  }
 });
 
 test('rejects invalid credentials and cross-origin state changes', async () => {

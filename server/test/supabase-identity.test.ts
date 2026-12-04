@@ -14,7 +14,7 @@ test('verification sends the code to Supabase and revokes the temporary session'
     calls.push(url.pathname);
     if (url.pathname === '/auth/v1/verify') {
       assert.deepEqual(JSON.parse(String(init?.body)), {
-        email: 'user@example.com', token: '123456', type: 'signup', gotrue_meta_security: {},
+        email: 'user@example.com', token: '00123456', type: 'signup', gotrue_meta_security: {},
       });
       return Response.json({
         access_token: 'temporary-access-token',
@@ -32,8 +32,38 @@ test('verification sends the code to Supabase and revokes the temporary session'
   });
 
   try {
-    await supabaseIdentity.verifyEmail('user@example.com', '123456');
+    await supabaseIdentity.verifyEmail('user@example.com', '00123456');
     assert.deepEqual(calls, ['/auth/v1/verify', '/auth/v1/logout']);
+  } finally {
+    fetchMock.mock.restore();
+    if (previousUrl === undefined) delete process.env['SUPABASE_URL'];
+    else process.env['SUPABASE_URL'] = previousUrl;
+    if (previousKey === undefined) delete process.env['SUPABASE_PUBLISHABLE_KEY'];
+    else process.env['SUPABASE_PUBLISHABLE_KEY'] = previousKey;
+  }
+});
+
+test('resends signup confirmation and surfaces provider rate limits', async () => {
+  const previousUrl = process.env['SUPABASE_URL'];
+  const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  process.env['SUPABASE_URL'] = 'https://auth.example.test';
+  process.env['SUPABASE_PUBLISHABLE_KEY'] = 'test-publishable-key';
+  let requests = 0;
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(new URL(input instanceof Request ? input.url : input.toString()).pathname, '/auth/v1/resend');
+    const body: { type: string; email: string } = JSON.parse(String(init?.body));
+    assert.equal(body.type, 'signup');
+    assert.equal(body.email, 'user@example.com');
+    requests++;
+    return requests === 1
+      ? Response.json({})
+      : Response.json({ error_code: 'over_email_send_rate_limit', msg: 'Rate limit' }, { status: 429 });
+  });
+  try {
+    await supabaseIdentity.resendVerification('user@example.com');
+    await assert.rejects(supabaseIdentity.resendVerification('user@example.com'), (error: unknown) =>
+      error instanceof HttpError && error.status === 429,
+    );
   } finally {
     fetchMock.mock.restore();
     if (previousUrl === undefined) delete process.env['SUPABASE_URL'];

@@ -65,17 +65,19 @@
       }
       @case (View.Verify) {
         <h2 id="form-title">Verify your email</h2>
-        <p>Enter the six-digit code sent to your email.</p>
+        <p>Enter the verification code sent to your email.</p>
+        <p>Codes expire one hour after they are sent. If yours has expired, request a new one.</p>
         <form [formGroup]="verifyForm" (ngSubmit)="verify()">
           <label for="verify-email">Email</label>
           <input id="verify-email" type="email" autocomplete="email" formControlName="email" required>
           <label for="verify-code">Verification code</label>
-          <input id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" formControlName="code" required>
+          <input id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" formControlName="code" required>
           @if (verifyForm.invalid && verifyForm.touched) {
-            <p class="validation">Enter a valid email and six-digit code.</p>
+            <p class="validation">Enter a valid email and a code of 6 to 10 digits.</p>
           }
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Verifying...' : 'Verify email' }}</button>
         </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="resendVerification()">Resend verification code</button>
         <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Login)">Back to sign in</button>
       }
       @case (View.Workspace) {

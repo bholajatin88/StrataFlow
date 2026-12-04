@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
-import { httpErrorMessage } from './core/http-error-message';
+import { httpErrorMessage, isRequestTimeout } from './core/http-error-message';
 import { AppView } from './core/models/app-view.model';
 import type { Session } from './core/models/session.model';
 import { createCredentialsForm, createVerificationForm } from './features/auth/forms/auth.forms';
@@ -43,7 +43,14 @@ export class App implements OnInit {
     this.error.set('');
     this.auth.restore().subscribe({
       next: (session) => this.showSession(session),
-      error: () => this.view.set(AppView.Welcome),
+      error: (error: unknown) => {
+        if (isRequestTimeout(error)) {
+          this.error.set(httpErrorMessage(error));
+          this.view.set(AppView.Error);
+        } else {
+          this.view.set(AppView.Welcome);
+        }
+      },
     });
   }
 
@@ -66,7 +73,7 @@ export class App implements OnInit {
       next: () => {
         this.registerForm.controls.password.reset();
         this.verifyForm.controls.email.setValue(email);
-        this.notice.set('If registration is available, check your email for a six-digit code.');
+        this.notice.set('If registration is available, check your email for a verification code.');
         this.view.set(AppView.Verify);
         this.busy.set(false);
       },
@@ -87,6 +94,25 @@ export class App implements OnInit {
         this.loginForm.controls.email.setValue(email);
         this.notice.set('Email verified. Sign in to continue.');
         this.view.set(AppView.Login);
+        this.busy.set(false);
+      },
+      error: (error: unknown) => this.requestFailed(error),
+    });
+  }
+
+  protected resendVerification(): void {
+    if (this.busy()) return;
+    const email = this.verifyForm.controls.email;
+    if (email.invalid) {
+      email.markAsTouched();
+      this.error.set('Enter a valid email address to request another code.');
+      return;
+    }
+    this.startRequest();
+    this.auth.resendVerification(email.value).subscribe({
+      next: () => {
+        this.verifyForm.controls.code.reset();
+        this.notice.set('If the address is eligible, check your email for a verification code.');
         this.busy.set(false);
       },
       error: (error: unknown) => this.requestFailed(error),

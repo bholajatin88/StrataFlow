@@ -16,6 +16,7 @@ export function createAuthRouter(auth: AuthService, clientOrigin: string | undef
   });
   router.post('/register', controller.register);
   router.post('/verify-email', controller.verifyEmail);
+  router.post('/resend-verification', controller.resendVerification);
   router.post('/login', controller.login);
   router.get('/me', controller.me);
   router.post('/refresh', controller.refresh);

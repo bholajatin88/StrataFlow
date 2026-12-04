@@ -86,9 +86,13 @@ Input and Claude's tool output are validated. The UI does not call this API yet.
 
 Supabase handles passwords and verifies identities; Neon/PostgreSQL stores
 workspace memberships. In Supabase, enable **Confirm email** and configure the
-sign-up email template to show the six-digit `{{ .Token }}` code instead of
+sign-up email template to show the `{{ .Token }}` code instead of
 the default confirmation link. Configure email delivery and rate limits in
 Supabase. Do not put a service-role key in the application.
+Set **Authentication > Sign In / Providers > Auth Providers > Email > Email OTP
+expiration** to 3600 seconds to match the one-hour lifetime shown in the UI.
+Supabase enforces this expiry; changing it also affects other email links,
+including recovery and invitations.
 Supabase's default email service is restricted to project team addresses and
 has a low sending limit. Configure a custom SMTP provider before testing with
 other addresses; see [Supabase SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp).
@@ -96,7 +100,12 @@ other addresses; see [Supabase SMTP documentation](https://supabase.com/docs/gui
 The local flow is:
 
 1. `POST /api/auth/register` with JSON `email` and `password`.
-2. `POST /api/auth/verify-email` with JSON `email` and the six-digit `code`.
+2. `POST /api/auth/verify-email` with JSON `email` and the numeric `code`
+   (6 to 10 digits, matching your Supabase configuration).
+   If a code is missed or expired, use `POST /api/auth/resend-verification`
+   with JSON `email`, or choose **Resend verification code** on the
+   verification screen. The response does not confirm whether the address is
+   registered; Supabase enforces its sending rate limits.
 3. `POST /api/auth/login` with JSON `email` and `password`.
 4. `GET /api/auth/me` reports the verified user and whether workspace setup
    is needed. `POST /api/auth/workspace` with JSON `name` creates the first
@@ -108,7 +117,7 @@ The Angular UI implements this flow and restores sessions when the page loads.
 These endpoints require a working Supabase project; workspace operations also
 require migrated PostgreSQL. Authentication tests use mocked providers and do
 not verify connectivity to either service.
-Password recovery and resending verification codes are not implemented yet.
+Password recovery is not implemented yet.
 
 Server error logs include Supabase operation, HTTP status, and provider error
 code when available. For recognized registration failures, they may also
@@ -166,6 +175,12 @@ Choose a workspace to list, create, edit, or delete its tickets. Deleting a
 ticket also deletes its related AI audit logs. The ticket list is paginated;
 because the API does not return a total count, a full page may lead to an
 empty next page.
+
+Each frontend `/api/` HTTP request times out after 60 seconds. Session refresh
+and a subsequent retry are separate requests, each with its own limit. A
+timed-out change may still complete on the server, so check the result before
+retrying.
+
 Run `npm run build` in either project and `npm test -- --watch=false` in
 `client` or `npm test` in `server` to check the foundation.
 

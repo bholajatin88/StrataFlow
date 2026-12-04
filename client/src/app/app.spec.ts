@@ -1,24 +1,136 @@
-import { TestBed } from '@angular/core/testing';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { App } from './app';
+import { credentialsInterceptor } from './core/credentials.interceptor';
 
-describe('App', () => {
+describe('App authentication', () => {
+  let fixture: ComponentFixture<App>;
+  let http: HttpTestingController;
+
+  const user = { id: 'user-1', email: 'user@example.com' };
+  const withoutWorkspace = { user, workspaces: [], needsWorkspace: true };
+  const withWorkspace = {
+    user,
+    workspaces: [{ id: 'workspace-1', name: 'Team', role: 'ADMIN' as const }],
+    needsWorkspace: false,
+  };
+
+  function element<T extends Element>(selector: string): T {
+    const result = fixture.nativeElement.querySelector(selector) as T | null;
+    if (!result) throw new Error(`Missing element: ${selector}`);
+    return result;
+  }
+
+  function enter(selector: string, value: string): void {
+    const input = element<HTMLInputElement>(selector);
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  function submit(): void {
+    element<HTMLFormElement>('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  }
+
+  function signedOut(): void {
+    fixture.detectChanges();
+    const request = http.expectOne('/api/auth/me');
+    expect(request.request.withCredentials).toBe(true);
+    request.flush({ error: 'Sign in is required.' }, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
+    fixture.detectChanges();
+  }
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
-    })
-      .compileComponents();
+      providers: [
+        provideHttpClient(withInterceptors([credentialsInterceptor])),
+        provideHttpClientTesting(),
+      ],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+    fixture = TestBed.createComponent(App);
   });
 
-  it('should create the app', () => {
-    const fixture = TestBed.createComponent(App);
-    const app = fixture.componentInstance;
-    expect(app).toBeTruthy();
+  afterEach(() => http.verify());
+
+  it('registers and verifies an email before sign-in', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button').click();
+    fixture.detectChanges();
+    enter('#register-email', user.email);
+    enter('#register-password', 'password123');
+    submit();
+    const registration = http.expectOne('/api/auth/register');
+    expect(registration.request.withCredentials).toBe(true);
+    expect(registration.request.body).toEqual({ email: user.email, password: 'password123' });
+    registration.flush({}, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+
+    expect(element<HTMLInputElement>('#verify-email').value).toBe(user.email);
+    enter('#verify-code', '123456');
+    submit();
+    const verification = http.expectOne('/api/auth/verify-email');
+    expect(verification.request.body).toEqual({ email: user.email, code: '123456' });
+    verification.flush({});
+    fixture.detectChanges();
+    expect(element<HTMLInputElement>('#login-email').value).toBe(user.email);
+    expect(element('[role="status"]').textContent).toContain('Email verified');
   });
 
-  it('should render title', async () => {
-    const fixture = TestBed.createComponent(App);
-    await fixture.whenStable();
-    const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('StrataFlow');
+  it('restores a session by refreshing expired credentials', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    const refresh = http.expectOne('/api/auth/refresh');
+    expect(refresh.request.withCredentials).toBe(true);
+    refresh.flush({});
+    http.expectOne('/api/auth/me').flush(withWorkspace);
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Your workspaces');
+    expect(element('li').textContent).toContain('Team');
+  });
+
+  it('signs in, creates a workspace, and signs out', () => {
+    signedOut();
+    enter('#login-email', user.email);
+    enter('#login-password', 'password123');
+    submit();
+    http.expectOne('/api/auth/login').flush({});
+    http.expectOne('/api/auth/me').flush(withoutWorkspace);
+    fixture.detectChanges();
+    enter('#workspace-name', 'Team');
+    submit();
+    const setup = http.expectOne('/api/auth/workspace');
+    expect(setup.request.body).toEqual({ name: 'Team' });
+    setup.flush({}, { status: 201, statusText: 'Created' });
+    http.expectOne('/api/auth/me').flush(withWorkspace);
+    fixture.detectChanges();
+    expect(element('li').textContent).toContain('Team');
+    element<HTMLButtonElement>('button').click();
+    http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
+  });
+
+  it('shows session and sign-in errors without treating them as successful authentication', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('Cannot reach the server');
+    element<HTMLButtonElement>('button').click();
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
+    fixture.detectChanges();
+    enter('#login-email', user.email);
+    enter('#login-password', 'password123');
+    submit();
+    http.expectOne('/api/auth/login').flush(
+      { error: 'Invalid credentials.' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('Invalid credentials.');
+    expect(element('h2').textContent).toContain('Sign in');
   });
 });

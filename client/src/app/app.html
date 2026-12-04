@@ -1,5 +1,101 @@
-<main>
-  <h1>StrataFlow</h1>
-  <p>Workflow management, built one step at a time.</p>
-  <p>This initial scaffold is for local development. Ticket management and sign-in are coming later.</p>
+<main class="shell">
+  <header>
+    <p class="eyebrow">Local development</p>
+    <h1>StrataFlow</h1>
+    <p>Organize your work, one workspace at a time.</p>
+  </header>
+
+  <section class="panel" aria-labelledby="form-title">
+    @if (error()) {
+      <p class="alert" role="alert">{{ error() }}</p>
+    }
+    @if (notice()) {
+      <p class="notice" role="status">{{ notice() }}</p>
+    }
+
+    @switch (view()) {
+      @case (View.Loading) {
+        <h2 id="form-title">Checking your session</h2>
+        <p>One moment...</p>
+      }
+      @case (View.Error) {
+        <h2 id="form-title">Could not check your session</h2>
+        <button type="button" (click)="restore()">Try again</button>
+      }
+      @case (View.Login) {
+        <h2 id="form-title">Sign in</h2>
+        <form [formGroup]="loginForm" (ngSubmit)="login()">
+          <label for="login-email">Email</label>
+          <input id="login-email" type="email" autocomplete="email" formControlName="email" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" formControlName="password" required>
+          @if (loginForm.invalid && loginForm.touched) {
+            <p class="validation">Enter a valid email and a password of 8 to 128 characters.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in...' : 'Sign in' }}</button>
+        </form>
+        <div class="actions">
+          <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Register)">Create an account</button>
+          <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Verify)">Enter a verification code</button>
+        </div>
+      }
+      @case (View.Register) {
+        <h2 id="form-title">Create an account</h2>
+        <p>We will send a verification code to your email.</p>
+        <form [formGroup]="registerForm" (ngSubmit)="register()">
+          <label for="register-email">Email</label>
+          <input id="register-email" type="email" autocomplete="email" formControlName="email" required>
+          <label for="register-password">Password</label>
+          <input id="register-password" type="password" autocomplete="new-password" formControlName="password" required>
+          <p class="hint">Use 8 to 128 characters.</p>
+          @if (registerForm.invalid && registerForm.touched) {
+            <p class="validation">Enter a valid email and a password of 8 to 128 characters.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Creating account...' : 'Create account' }}</button>
+        </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Login)">Back to sign in</button>
+      }
+      @case (View.Verify) {
+        <h2 id="form-title">Verify your email</h2>
+        <p>Enter the six-digit code sent to your email.</p>
+        <form [formGroup]="verifyForm" (ngSubmit)="verify()">
+          <label for="verify-email">Email</label>
+          <input id="verify-email" type="email" autocomplete="email" formControlName="email" required>
+          <label for="verify-code">Verification code</label>
+          <input id="verify-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" formControlName="code" required>
+          @if (verifyForm.invalid && verifyForm.touched) {
+            <p class="validation">Enter a valid email and six-digit code.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Verifying...' : 'Verify email' }}</button>
+        </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Login)">Back to sign in</button>
+      }
+      @case (View.Workspace) {
+        <h2 id="form-title">Create your workspace</h2>
+        <p>Your workspace keeps your team's work together.</p>
+        <form [formGroup]="workspaceForm" (ngSubmit)="setupWorkspace()">
+          <label for="workspace-name">Workspace name</label>
+          <input id="workspace-name" type="text" maxlength="100" formControlName="name" required>
+          @if (workspaceForm.invalid && workspaceForm.touched) {
+            <p class="validation">Enter a workspace name of up to 100 characters.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Creating...' : 'Create workspace' }}</button>
+        </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
+      }
+      @case (View.Home) {
+        <h2 id="form-title">Your workspaces</h2>
+        @if (auth.session(); as session) {
+          <p>Signed in as {{ session.user.email }}</p>
+          <ul>
+            @for (workspace of session.workspaces; track workspace.id) {
+              <li>{{ workspace.name }} <span class="role">{{ workspace.role }}</span></li>
+            }
+          </ul>
+        }
+        <p>Ticket management will be added next.</p>
+        <button type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
+      }
+    }
+  </section>
 </main>

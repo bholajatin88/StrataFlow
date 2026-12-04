@@ -1,0 +1,85 @@
+.shell {
+  max-width: 34rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+}
+
+.eyebrow {
+  color: #486174;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.panel {
+  margin-top: 2rem;
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #d5dee4;
+  border-radius: 0.75rem;
+}
+
+form {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+label {
+  font-weight: 600;
+}
+
+input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid #8296a3;
+  border-radius: 0.35rem;
+  font: inherit;
+}
+
+button {
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: #174e67;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.text-button {
+  padding: 0.3rem 0;
+  background: transparent;
+  color: #174e67;
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.hint, .validation, .alert, .notice {
+  margin: 0.25rem 0;
+}
+
+.validation, .alert {
+  color: #9c2525;
+}
+
+.notice {
+  color: #185b3d;
+}
+
+.role {
+  color: #486174;
+  font-size: 0.8rem;
+}

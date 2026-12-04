@@ -6,22 +6,23 @@ access and optional Claude-assisted triage.
 
 ## Current checkpoint
 
-- Angular standalone application with a placeholder page.
+- Angular sign-in, email verification, and first-workspace setup UI.
 - Local Express API with a health check and a stateless Claude analysis endpoint.
 - Backend Supabase email/password authentication, email-code verification,
   HttpOnly session cookies, and verified-user workspace setup.
 - Workspace-scoped ticket CRUD with membership checks and pagination.
 - Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
 
-**This is not production-ready.** The sign-in and ticket UI, member and role
-management, audit logging, migrations, demo data, and deployment are not
-implemented yet. Ticket routes check workspace membership; future data access
-must also be scoped and authorized by workspace.
+**This is not production-ready.** The ticket UI, member and role management,
+audit logging, demo data, and deployment are not implemented yet. Database
+migration and live authentication integration still need verification. Ticket
+routes check workspace membership; future data access must also be scoped and
+authorized by workspace.
 
 The analysis endpoint is **unauthenticated and local development only**. The
 server binds to `127.0.0.1` and refuses to start with `NODE_ENV=production`.
-Do not expose it through a proxy or deploy it. Calls send the supplied text to
-Anthropic and may incur costs; do not send sensitive data without appropriate
+Do not expose it publicly through a proxy or deploy it. Calls send the supplied
+text to Anthropic and may incur costs; do not send sensitive data without appropriate
 authorization. Results are not saved and no audit record is created yet.
 
 ## Local setup
@@ -98,9 +99,10 @@ The local flow is:
 5. `POST /api/auth/refresh` renews the cookies; `POST /api/auth/logout`
    clears them and asks Supabase to revoke the session.
 
-The frontend is not implemented yet. These endpoints require a working
-Supabase project; workspace operations also require migrated PostgreSQL.
-Authentication tests use mocked providers and do not contact either service.
+The Angular UI implements this flow and restores sessions when the page loads.
+These endpoints require a working Supabase project; workspace operations also
+require migrated PostgreSQL. Authentication tests use mocked providers and do
+not verify connectivity to either service.
 Password recovery and resending verification codes are not implemented yet.
 
 For local development, use the same host (`127.0.0.1`) for the frontend and
@@ -143,8 +145,13 @@ npm install
 npm start -- --host 127.0.0.1
 ```
 
-Open the address printed by Angular. Run `npm run build` in either project
-and `npm test` in `server` to check the foundation.
+Open `http://127.0.0.1:4200` (or the address printed by Angular) and ensure
+`CLIENT_ORIGIN` matches it exactly. Angular's local development server proxies
+`/api` requests to `http://127.0.0.1:3000`; start the API separately. Create an
+account, enter the emailed code, sign in, and create your first workspace.
+The workspace screen lists memberships; ticket management UI is still planned.
+Run `npm run build` in either project and `npm test -- --watch=false` in
+`client` or `npm test` in `server` to check the foundation.
 
 ## Planned tech stack and cloud architecture
 
@@ -169,7 +176,8 @@ and `npm test` in `server` to check the foundation.
 2. **Modern Angular:** use standalone components, signals for local and
    service-level state, native control flow (`@if`, `@for`, `@switch`),
    functional HTTP interceptors for credentials and global error handling,
-   and functional route guards.
+   and functional route guards. Keep shared session models in `core/models`
+   and feature-specific models, forms, and validators with their feature.
 3. **Layered backend:** as the API grows, separate routes, controllers,
    services, and Prisma repositories. Validate request bodies, query parameters,
    and route parameters with Zod before business logic.
@@ -188,6 +196,7 @@ strataflow/
 │       ├── core/                  # Guards, interceptors, models, services
 │       ├── features/
 │       │   ├── auth/              # Login, registration, demo login
+│       │   ├── workspaces/        # Workspace setup and management
 │       │   ├── dashboard/         # Metrics and recent activity
 │       │   ├── tickets/           # List, detail, AI triage
 │       │   └── settings/          # Workspace members and roles
@@ -214,8 +223,8 @@ strataflow/
 
 - [x] Implement backend registration, email-code verification, login, refresh,
   logout, and first-workspace setup using Supabase and HttpOnly cookies.
-- [ ] Integrate and verify the flow with real Supabase and PostgreSQL services
-  and build the Angular sign-in and onboarding UI.
+- [x] Build the Angular sign-in and onboarding UI.
+- [ ] Integrate and verify the flow with real Supabase and PostgreSQL services.
 - [ ] Complete production cookie, CSRF, and session security review.
 - [ ] Extend workspace authorization to all future tenant data and add
   admin-only member management.
@@ -226,8 +235,9 @@ strataflow/
 - [x] Implement paginated workspace-scoped ticket endpoints (`GET`, `POST`,
   `PATCH`, `DELETE`) with Zod validation.
 - [ ] Verify ticket CRUD and isolation against a real development database.
-- [ ] Build Angular `AuthService` and `TicketStore` using signals.
-- [ ] Build login, ticket board/table, ticket detail drawer, dashboard, and
+- [x] Build Angular `AuthService` using signals.
+- [ ] Build Angular `TicketStore` using signals.
+- [ ] Build ticket board/table, ticket detail drawer, dashboard, and
   workspace member and role management views.
 
 ### Phase 4: Claude AI triage and summarization

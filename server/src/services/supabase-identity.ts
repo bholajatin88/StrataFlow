@@ -89,8 +89,11 @@ export const supabaseIdentity: IdentityProvider = {
   async login(email, password) {
     const { data, error } = await client().auth.signInWithPassword({ email, password });
     if (error) {
-      if (error.code === 'invalid_credentials' || error.code === 'email_not_confirmed') {
-        throw new HttpError(401, 'Invalid credentials or email not verified.');
+      if (error.code === 'email_not_confirmed') {
+        throw new HttpError(403, 'Email verification is required.', 'EMAIL_NOT_VERIFIED');
+      }
+      if (error.code === 'invalid_credentials') {
+        throw new HttpError(401, 'Invalid email or password.');
       }
       if (error.status === 429) throw new HttpError(429, 'Too many login attempts.');
       providerFailure('login', error);

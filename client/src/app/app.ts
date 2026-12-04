@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
@@ -21,6 +22,7 @@ export class App implements OnInit {
   protected readonly View = AppView;
   protected readonly view = signal<AppView>(AppView.Loading);
   protected readonly busy = signal(false);
+  protected readonly resending = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
   protected readonly selectedWorkspaceId = signal<string | null>(null);
@@ -55,6 +57,9 @@ export class App implements OnInit {
   }
 
   protected show(view: AppView.Login | AppView.Register | AppView.Verify): void {
+    if (view === AppView.Verify && !this.verifyForm.controls.email.value && this.loginForm.controls.email.valid) {
+      this.verifyForm.controls.email.setValue(this.loginForm.controls.email.value);
+    }
     this.loginForm.controls.password.reset();
     this.registerForm.controls.password.reset();
     this.error.set('');
@@ -109,13 +114,18 @@ export class App implements OnInit {
       return;
     }
     this.startRequest();
+    this.resending.set(true);
     this.auth.resendVerification(email.value).subscribe({
       next: () => {
         this.verifyForm.controls.code.reset();
         this.notice.set('If the address is eligible, check your email for a verification code.');
+        this.resending.set(false);
         this.busy.set(false);
       },
-      error: (error: unknown) => this.requestFailed(error),
+      error: (error: unknown) => {
+        this.resending.set(false);
+        this.requestFailed(error);
+      },
     });
   }
 
@@ -132,7 +142,19 @@ export class App implements OnInit {
         this.showSession(session);
         this.busy.set(false);
       },
-      error: (error: unknown) => this.requestFailed(error),
+      error: (error: unknown) => {
+        const body: unknown = error instanceof HttpErrorResponse ? error.error : undefined;
+        if (error instanceof HttpErrorResponse && error.status === 403 &&
+          typeof body === 'object' && body !== null && 'code' in body && body.code === 'EMAIL_NOT_VERIFIED') {
+          this.verifyForm.controls.email.setValue(email);
+          this.verifyForm.controls.code.reset();
+          this.show(AppView.Verify);
+          this.notice.set('Verify your email to sign in. Enter your code or request a new one.');
+          this.busy.set(false);
+          return;
+        }
+        this.requestFailed(error);
+      },
     });
   }
 

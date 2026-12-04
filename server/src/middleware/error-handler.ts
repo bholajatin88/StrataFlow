@@ -7,7 +7,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _ne
     if (error.status >= 500 && error.status !== 502) {
       console.error(`Request failed with status ${error.status}.`);
     }
-    res.status(error.status).json({ error: error.message });
+    res.status(error.status).json({ error: error.message, ...(error.code && { code: error.code }) });
     return;
   }
   if (error instanceof SyntaxError && 'body' in error) {

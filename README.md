@@ -107,6 +107,8 @@ The local flow is:
    verification screen. The response does not confirm whether the address is
    registered; Supabase enforces its sending rate limits.
 3. `POST /api/auth/login` with JSON `email` and `password`.
+   If Supabase reports an unverified email, the UI opens verification with the
+   email filled in; it does not automatically resend a code.
 4. `GET /api/auth/me` reports the verified user and whether workspace setup
    is needed. `POST /api/auth/workspace` with JSON `name` creates the first
    workspace and admin membership together.

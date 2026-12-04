@@ -73,6 +73,36 @@ test('resends signup confirmation and surfaces provider rate limits', async () =
   }
 });
 
+test('distinguishes unverified email from invalid credentials during login', async () => {
+  const previousUrl = process.env['SUPABASE_URL'];
+  const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  process.env['SUPABASE_URL'] = 'https://auth.example.test';
+  process.env['SUPABASE_PUBLISHABLE_KEY'] = 'test-publishable-key';
+  let requests = 0;
+  const fetchMock = mock.method(globalThis, 'fetch', async () => {
+    requests++;
+    return Response.json({
+      error_code: requests === 1 ? 'email_not_confirmed' : 'invalid_credentials',
+      msg: 'Authentication failed',
+    }, { status: 400 });
+  });
+  try {
+    await assert.rejects(supabaseIdentity.login('user@example.com', 'password123'), (error: unknown) =>
+      error instanceof HttpError && error.status === 403 && error.code === 'EMAIL_NOT_VERIFIED',
+    );
+    await assert.rejects(supabaseIdentity.login('user@example.com', 'wrong-password'), (error: unknown) =>
+      error instanceof HttpError && error.status === 401 && error.code === undefined &&
+      error.message === 'Invalid email or password.',
+    );
+  } finally {
+    fetchMock.mock.restore();
+    if (previousUrl === undefined) delete process.env['SUPABASE_URL'];
+    else process.env['SUPABASE_URL'] = previousUrl;
+    if (previousKey === undefined) delete process.env['SUPABASE_PUBLISHABLE_KEY'];
+    else process.env['SUPABASE_PUBLISHABLE_KEY'] = previousKey;
+  }
+});
+
 test('fails explicitly when provider configuration is missing or invalid', async () => {
   const previousUrl = process.env['SUPABASE_URL'];
   try {

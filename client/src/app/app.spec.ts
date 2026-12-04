@@ -104,6 +104,9 @@ describe('App authentication', () => {
     resend.click();
     const request = http.expectOne('/api/auth/resend-verification');
     expect(request.request.body).toEqual({ email: user.email });
+    fixture.detectChanges();
+    expect(resend.disabled).toBe(true);
+    expect(resend.textContent).toContain('Sending code');
     request.flush({}, { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
     expect(element('[role="status"]').textContent).toContain('If the address is eligible');
@@ -115,6 +118,40 @@ describe('App authentication', () => {
     );
     fixture.detectChanges();
     expect(element('[role="alert"]').textContent).toContain('Too many verification requests');
+  });
+
+  it('moves an unverified login to verification and sends a resend request', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    enter('#login-email', user.email);
+    enter('#login-password', 'password123');
+    submit();
+    http.expectOne('/api/auth/login').flush(
+      { error: 'Email verification is required.', code: 'EMAIL_NOT_VERIFIED' },
+      { status: 403, statusText: 'Forbidden' },
+    );
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Verify your email');
+    expect(element<HTMLInputElement>('#verify-email').value).toBe(user.email);
+    expect(element('[role="status"]').textContent).toContain('Verify your email');
+    http.expectNone('/api/auth/resend-verification');
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
+    const resend = buttons.find((button) => button.textContent?.trim() === 'Resend verification code');
+    if (!resend) throw new Error('Missing resend button');
+    resend.click();
+    const request = http.expectOne('/api/auth/resend-verification');
+    expect(request.request.body).toEqual({ email: user.email });
+    request.flush({}, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+    enter('#verify-code', '00123456');
+    submit();
+    const verification = http.expectOne('/api/auth/verify-email');
+    expect(verification.request.body).toEqual({ email: user.email, code: '00123456' });
+    verification.flush({});
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
+    expect(element<HTMLInputElement>('#login-password').value).toBe('');
   });
 
   it('accepts a 10-digit code and rejects invalid code lengths or characters', () => {
@@ -224,11 +261,11 @@ describe('App authentication', () => {
     enter('#login-password', 'password123');
     submit();
     http.expectOne('/api/auth/login').flush(
-      { error: 'Invalid credentials.' },
+      { error: 'Invalid email or password.' },
       { status: 401, statusText: 'Unauthorized' },
     );
     fixture.detectChanges();
-    expect(element('[role="alert"]').textContent).toContain('Invalid credentials.');
+    expect(element('[role="alert"]').textContent).toContain('Invalid email or password.');
     expect(element('h2').textContent).toContain('Sign in');
   });
 });

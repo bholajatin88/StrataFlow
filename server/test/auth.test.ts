@@ -35,6 +35,9 @@ const identity: IdentityProvider = {
     verifiedCode = code;
   },
   async login(email, password) {
+    if (email === 'unverified@example.com' && password === 'valid-password') {
+      throw new HttpError(403, 'Email verification is required.', 'EMAIL_NOT_VERIFIED');
+    }
     if (email !== user.email || password !== 'valid-password') throw new HttpError(401, 'Invalid credentials.');
     return session;
   },
@@ -141,6 +144,19 @@ test('rejects invalid credentials and cross-origin state changes', async () => {
     });
     assert.equal(response.status, 403);
   }
+});
+
+test('returns a distinct unverified-email response without starting a session', async () => {
+  const response = await fetch(`${baseUrl}/login`, {
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'unverified@example.com', password: 'valid-password' }),
+  });
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: 'Email verification is required.',
+    code: 'EMAIL_NOT_VERIFIED',
+  });
+  assert.equal(response.headers.get('set-cookie'), null);
 });
 
 test('supports credentialed CORS only for the configured origin', async () => {

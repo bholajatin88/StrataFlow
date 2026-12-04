@@ -66,7 +66,12 @@
       @case (View.Verify) {
         <h2 id="form-title">Verify your email</h2>
         <p>Enter the verification code sent to your email.</p>
-        <p>Codes expire one hour after they are sent. If yours has expired, request a new one.</p>
+        @if (verificationCodeExpiry(); as expiry) {
+          <p>Codes expire {{ expiry }} after they are sent. If yours has expired, request a new one.</p>
+        } @else if (verificationSettingsError()) {
+          <p class="validation" role="alert">Could not load the verification code expiry time.</p>
+          <button class="text-button" type="button" (click)="loadVerificationSettings()">Retry loading expiry</button>
+        }
         <form [formGroup]="verifyForm" (ngSubmit)="verify()">
           <label for="verify-email">Email</label>
           <input id="verify-email" type="email" autocomplete="email" formControlName="email" required>

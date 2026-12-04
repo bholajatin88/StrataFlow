@@ -9,6 +9,19 @@ export class AuthService {
   private readonly http = inject(HttpClient);
   readonly session = signal<Session | null>(null);
 
+  verificationSettings(): Observable<number> {
+    return this.http.get<unknown>('/api/auth/settings').pipe(map((settings) => {
+      if (typeof settings !== 'object' || settings === null ||
+        !('verificationCodeExpirySeconds' in settings) ||
+        typeof settings.verificationCodeExpirySeconds !== 'number' ||
+        !Number.isSafeInteger(settings.verificationCodeExpirySeconds) ||
+        settings.verificationCodeExpirySeconds <= 0) {
+        throw new Error('Invalid verification settings.');
+      }
+      return settings.verificationCodeExpirySeconds;
+    }));
+  }
+
   register(email: string, password: string): Observable<void> {
     return this.http.post('/api/auth/register', { email, password }).pipe(map(() => undefined));
   }

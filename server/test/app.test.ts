@@ -35,6 +35,34 @@ test('returns a validated analysis', async () => {
   });
 });
 
+test('exposes configured verification expiry with a default and rejects invalid settings', async () => {
+  const previous = process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
+  try {
+    for (const [value, expected] of [[undefined, 600], ['120', 120]] as const) {
+      if (value === undefined) delete process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
+      else process.env['VERIFICATION_CODE_EXPIRY_SECONDS'] = value;
+      const settingsServer = createApp().listen(0, '127.0.0.1');
+      await new Promise<void>((resolve) => settingsServer.once('listening', resolve));
+      try {
+        const port = (settingsServer.address() as AddressInfo).port;
+        const response = await fetch(`http://127.0.0.1:${port}/api/auth/settings`);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await response.json(), { verificationCodeExpirySeconds: expected });
+      } finally {
+        await new Promise<void>((resolve, reject) => settingsServer.close((error) => error ? reject(error) : resolve()));
+      }
+    }
+    for (const value of ['', '0', '-1', '1.5', 'not-a-number']) {
+      process.env['VERIFICATION_CODE_EXPIRY_SECONDS'] = value;
+      assert.throws(() => createApp(), /VERIFICATION_CODE_EXPIRY_SECONDS must be a positive integer/);
+    }
+  } finally {
+    if (previous === undefined) delete process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
+    else process.env['VERIFICATION_CODE_EXPIRY_SECONDS'] = previous;
+  }
+});
+
 test('rejects invalid input and missing configuration', async () => {
   for (const [body, status] of [
     [{ text: '  ' }, 400],

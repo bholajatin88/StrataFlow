@@ -87,10 +87,18 @@ Input and Claude's tool output are validated. The UI does not call this API yet.
 Supabase handles passwords and verifies identities; Neon/PostgreSQL stores
 workspace memberships. In Supabase, enable **Confirm email** and configure the
 sign-up email template to show the `{{ .Token }}` code instead of
-the default confirmation link. Configure email delivery and rate limits in
-Supabase. Do not put a service-role key in the application.
+the default confirmation link. Copy the reference
+[confirmation template](server/email-templates/confirm-signup.html) into
+**Authentication > Email Templates > Confirm signup**, with the subject
+`Verify your StrataFlow email`. Supabase sends the emails; changes to the
+reference file are not applied automatically. Configure email delivery and rate
+limits in Supabase. Do not put a service-role key in the application.
 Set **Authentication > Sign In / Providers > Auth Providers > Email > Email OTP
-expiration** to 3600 seconds to match the one-hour lifetime shown in the UI.
+expiration** to 600 seconds. Set `VERIFICATION_CODE_EXPIRY_SECONDS` in
+`server/.env` to the same value (it defaults to 600 if omitted), and keep any
+expiry text in the Supabase email template aligned. Restart the server after
+changing this setting. It only controls the displayed value and does not change
+Supabase's expiry.
 Supabase enforces this expiry; changing it also affects other email links,
 including recovery and invitations.
 Supabase's default email service is restricted to project team addresses and

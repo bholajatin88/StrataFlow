@@ -13,9 +13,18 @@ export function createApiRouter(
   clientOrigin: string | undefined,
 ) {
   const router = Router();
+  const expiryValue = process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
+  const verificationCodeExpirySeconds = expiryValue === undefined ? 600 : Number(expiryValue);
+  if ((expiryValue !== undefined && !/^[1-9]\d*$/.test(expiryValue)) ||
+    !Number.isSafeInteger(verificationCodeExpirySeconds)) {
+    throw new Error('VERIFICATION_CODE_EXPIRY_SECONDS must be a positive integer.');
+  }
 
   router.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+  router.get('/auth/settings', (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ verificationCodeExpirySeconds });
   });
   router.post('/analysis', createAnalysisController(analyze));
   router.use('/auth', createAuthRouter(auth, clientOrigin));

@@ -20,6 +20,16 @@ export class App implements OnInit {
   private readonly forms = inject(NonNullableFormBuilder);
   protected readonly auth = inject(AuthService);
   protected readonly View = AppView;
+  private readonly verificationCodeExpirySeconds = signal<number | null>(null);
+  private verificationSettingsLoading = false;
+  protected readonly verificationSettingsError = signal(false);
+  protected readonly verificationCodeExpiry = computed(() => {
+    const seconds = this.verificationCodeExpirySeconds();
+    if (seconds === null) return null;
+    return seconds % 60 === 0
+      ? `${seconds / 60} minute${seconds === 60 ? '' : 's'}`
+      : `${seconds} second${seconds === 1 ? '' : 's'}`;
+  });
   protected readonly view = signal<AppView>(AppView.Loading);
   protected readonly busy = signal(false);
   protected readonly resending = signal(false);
@@ -65,6 +75,23 @@ export class App implements OnInit {
     this.error.set('');
     this.notice.set('');
     this.view.set(view);
+    if (view === AppView.Verify) this.loadVerificationSettings();
+  }
+
+  protected loadVerificationSettings(): void {
+    if (this.verificationSettingsLoading || this.verificationCodeExpirySeconds() !== null) return;
+    this.verificationSettingsLoading = true;
+    this.verificationSettingsError.set(false);
+    this.auth.verificationSettings().subscribe({
+      next: (seconds) => {
+        this.verificationSettingsLoading = false;
+        this.verificationCodeExpirySeconds.set(seconds);
+      },
+      error: () => {
+        this.verificationSettingsLoading = false;
+        this.verificationSettingsError.set(true);
+      },
+    });
   }
 
   protected register(): void {
@@ -80,6 +107,7 @@ export class App implements OnInit {
         this.verifyForm.controls.email.setValue(email);
         this.notice.set('If registration is available, check your email for a verification code.');
         this.view.set(AppView.Verify);
+        this.loadVerificationSettings();
         this.busy.set(false);
       },
       error: (error: unknown) => this.requestFailed(error),

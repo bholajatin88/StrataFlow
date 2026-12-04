@@ -72,6 +72,7 @@ describe('App authentication', () => {
     expect(registration.request.withCredentials).toBe(true);
     expect(registration.request.body).toEqual({ email: user.email, password: 'password123' });
     registration.flush({}, { status: 202, statusText: 'Accepted' });
+    http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
     fixture.detectChanges();
 
     expect(element<HTMLInputElement>('#verify-email').value).toBe(user.email);
@@ -90,8 +91,9 @@ describe('App authentication', () => {
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
     element<HTMLButtonElement>('.actions button:last-child').click();
+    http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
     fixture.detectChanges();
-    expect(element('section').textContent).toContain('expire one hour');
+    expect(element('section').textContent).toContain('expire 10 minutes');
     const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
     const resend = buttons.find((button) => button.textContent?.trim() === 'Resend verification code');
     if (!resend) throw new Error('Missing resend button');
@@ -131,8 +133,10 @@ describe('App authentication', () => {
       { error: 'Email verification is required.', code: 'EMAIL_NOT_VERIFIED' },
       { status: 403, statusText: 'Forbidden' },
     );
+    http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 120 });
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Verify your email');
+    expect(element('section').textContent).toContain('expire 2 minutes');
     expect(element<HTMLInputElement>('#verify-email').value).toBe(user.email);
     expect(element('[role="status"]').textContent).toContain('Verify your email');
     http.expectNone('/api/auth/resend-verification');
@@ -159,6 +163,7 @@ describe('App authentication', () => {
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
     element<HTMLButtonElement>('.actions button:last-child').click();
+    http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
     fixture.detectChanges();
     enter('#verify-email', user.email);
     expect(element<HTMLInputElement>('#verify-code').maxLength).toBe(10);
@@ -174,6 +179,24 @@ describe('App authentication', () => {
     request.flush({});
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Sign in');
+  });
+
+  it('shows an expiry loading error and allows retrying without blocking verification', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    http.expectOne('/api/auth/settings').flush({}, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(element('[role="alert"]').textContent).toContain('Could not load');
+    expect(element<HTMLInputElement>('#verify-code')).toBeTruthy();
+    const retry = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Retry loading expiry');
+    if (!retry) throw new Error('Missing retry button');
+    retry.click();
+    http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 90 });
+    fixture.detectChanges();
+    expect(element('section').textContent).toContain('expire 90 seconds');
   });
 
   it('shows session on successful restoration', () => {

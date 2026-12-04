@@ -133,6 +133,7 @@ export class App implements OnInit {
       next: () => {
         this.selectedWorkspaceId.set(null);
         this.notice.set('Signed out.');
+        this.busy.set(false);
         this.restore();
       },
       error: (error: unknown) => this.requestFailed(error),

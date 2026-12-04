@@ -1,0 +1,86 @@
+.tickets {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d5dee4;
+}
+
+form {
+  display: grid;
+  gap: 0.6rem;
+  margin: 1rem 0;
+}
+
+fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+label {
+  font-weight: 600;
+}
+
+input, textarea, select {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid #8296a3;
+  border-radius: 0.35rem;
+  font: inherit;
+}
+
+textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+button {
+  padding: 0.65rem 1rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: #174e67;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ticket-list {
+  padding: 0;
+  list-style: none;
+}
+
+.ticket-list li {
+  padding: 1rem 0;
+  border-bottom: 1px solid #d5dee4;
+}
+
+.ticket-list h4 {
+  margin: 0;
+}
+
+.description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.error {
+  color: #9c2525;
+}
+
+.notice {
+  color: #185b3d;
+}

@@ -133,6 +133,11 @@ describe('App authentication', () => {
     http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Welcome');
+    const signIn = element<HTMLButtonElement>('.actions button:first-child');
+    expect(signIn.disabled).toBe(false);
+    signIn.click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
   });
 
   it('shows session and sign-in errors without treating them as successful authentication', () => {

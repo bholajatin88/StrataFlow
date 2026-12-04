@@ -1,0 +1,73 @@
+<section class="tickets" aria-labelledby="tickets-title">
+  <h2 id="tickets-title">Tickets: {{ workspace().name }}</h2>
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (notice()) {
+    <p class="notice" role="status">{{ notice() }}</p>
+  }
+
+  <h3>{{ editingId() ? 'Edit ticket' : 'Create ticket' }}</h3>
+  <form [formGroup]="form" (ngSubmit)="save()">
+    <fieldset [disabled]="busy() || loading()">
+    <label for="ticket-title">Title</label>
+    <input id="ticket-title" formControlName="title" maxlength="200" required>
+    <label for="ticket-description">Description</label>
+    <textarea id="ticket-description" formControlName="description" maxlength="10000" required></textarea>
+    <label for="ticket-status">Status</label>
+    <select id="ticket-status" formControlName="status">
+      @for (status of statuses; track status) {
+        <option [value]="status">{{ status }}</option>
+      }
+    </select>
+    <label for="ticket-priority">Priority</label>
+    <select id="ticket-priority" formControlName="priority">
+      @for (priority of priorities; track priority) {
+        <option [value]="priority">{{ priority }}</option>
+      }
+    </select>
+    @if (form.invalid && form.touched) {
+      <p class="error">Enter a title of up to 200 characters and a description of up to 10,000 characters.</p>
+    }
+    <div class="actions">
+      <button type="submit" [disabled]="busy() || loading()">{{ editingId() ? 'Save changes' : 'Create ticket' }}</button>
+      @if (editingId()) {
+        <button type="button" [disabled]="busy() || loading()" (click)="cancelEdit()">Cancel edit</button>
+      }
+    </div>
+    </fieldset>
+  </form>
+
+  <h3>Ticket list</h3>
+  @if (loading()) {
+    <p>Loading tickets...</p>
+  } @else if (listError()) {
+    <button type="button" [disabled]="busy()" (click)="load(requestedPage())">Retry loading tickets</button>
+  } @else if (tickets().length === 0) {
+    <p>No tickets on this page.</p>
+  }
+  <ul class="ticket-list">
+    @for (ticket of tickets(); track ticket.id) {
+      <li>
+        <h4>{{ ticket.title }}</h4>
+        <p class="description">{{ ticket.description }}</p>
+        <p>{{ ticket.status }} &middot; {{ ticket.priority }}</p>
+        <div class="actions">
+          <button type="button" [disabled]="busy() || loading()" (click)="edit(ticket)">Edit</button>
+          @if (deletingId() === ticket.id) {
+            <span>Deleting also removes related AI audit logs.</span>
+            <button type="button" [disabled]="busy() || loading()" (click)="remove(ticket.id)">Confirm delete</button>
+            <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(null)">Cancel delete</button>
+          } @else {
+            <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(ticket.id)">Delete</button>
+          }
+        </div>
+      </li>
+    }
+  </ul>
+  <div class="actions">
+    <button type="button" [disabled]="busy() || loading() || page() <= 1" (click)="load(page() - 1)">Previous</button>
+    <span>Page {{ page() }}</span>
+    <button type="button" [disabled]="busy() || loading() || !hasNextPage()" (click)="load(page() + 1)">Next</button>
+  </div>
+</section>

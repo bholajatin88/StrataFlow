@@ -8,6 +8,7 @@ import { readCookie, sessionCookie } from './cookies.ts';
 export interface WorkspaceLocals {
   workspaceId: string;
   workspaceRole: WorkspaceMembership['role'];
+  actorIdentityId: string;
 }
 
 export function requireWorkspace(auth: AuthService) {
@@ -16,13 +17,14 @@ export function requireWorkspace(auth: AuthService) {
     if (!workspaceId.success) throw new HttpError(400, 'Invalid workspace ID.');
     const token = readCookie(req, sessionCookie);
     if (!token) throw new HttpError(401, 'Sign in is required.');
-    const { workspaces } = await auth.currentUser(token);
+    const { user, workspaces } = await auth.currentUser(token);
     const membership = workspaces.find((workspace) => workspace.id === workspaceId.data);
     if (!membership) {
       throw new HttpError(404, 'Workspace not found.');
     }
     res.locals.workspaceId = workspaceId.data;
     res.locals.workspaceRole = membership.role;
+    res.locals.actorIdentityId = user.id;
     next();
   };
 }

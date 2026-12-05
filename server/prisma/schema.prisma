@@ -117,4 +117,13 @@ model AuditEvent {
   @@index([workspaceId, createdAt])
   @@index([actorIdentityId, createdAt])
   @@index([targetType, targetId, createdAt])
+  @@index([createdAt])
+}
+
+model AuthRateLimit {
+  key       String   @id @db.VarChar(64)
+  attempts  Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

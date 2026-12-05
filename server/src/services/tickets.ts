@@ -8,19 +8,19 @@ export function createTicketService(tickets: TicketRepository) {
       const results = await tickets.list(workspaceId, page, limit);
       return { tickets: results.slice(0, limit), hasNextPage: results.length > limit && page < 100_000 };
     },
-    create: (workspaceId: string, input: TicketCreate) => tickets.create(workspaceId, input),
+    create: (workspaceId: string, input: TicketCreate, actorIdentityId: string) => tickets.create(workspaceId, input, actorIdentityId),
     async get(workspaceId: string, ticketId: string) {
       const ticket = await tickets.get(workspaceId, ticketId);
       if (!ticket) throw new HttpError(404, 'Ticket not found.');
       return ticket;
     },
-    async update(workspaceId: string, ticketId: string, input: TicketUpdate) {
-      const ticket = await tickets.update(workspaceId, ticketId, input);
+    async update(workspaceId: string, ticketId: string, input: TicketUpdate, actorIdentityId: string) {
+      const ticket = await tickets.update(workspaceId, ticketId, input, actorIdentityId);
       if (!ticket) throw new HttpError(404, 'Ticket not found.');
       return ticket;
     },
-    async remove(workspaceId: string, ticketId: string) {
-      if (!await tickets.remove(workspaceId, ticketId)) throw new HttpError(404, 'Ticket not found.');
+    async remove(workspaceId: string, ticketId: string, actorIdentityId: string) {
+      if (!await tickets.remove(workspaceId, ticketId, actorIdentityId)) throw new HttpError(404, 'Ticket not found.');
     },
   };
 }

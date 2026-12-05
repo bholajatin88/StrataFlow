@@ -27,17 +27,25 @@ export const workspaceRepository: WorkspaceRepository = {
   },
 
   async createFirst(user, name) {
-    const workspace = await database().workspace.create({
-      data: {
-        name,
-        members: {
-          create: {
-            role: 'ADMIN',
-            user: { create: { id: user.id, email: user.email } },
+    return database().$transaction(async (tx) => {
+      const workspace = await tx.workspace.create({
+        data: {
+          name,
+          members: {
+            create: {
+              role: 'ADMIN',
+              user: { create: { id: user.id, email: user.email } },
+            },
           },
         },
-      },
+      });
+      await tx.auditEvent.create({
+        data: {
+          action: 'workspace.create', outcome: 'SUCCESS', actorIdentityId: user.id,
+          workspaceId: workspace.id, targetType: 'workspace', targetId: workspace.id,
+        },
+      });
+      return { id: workspace.id, name: workspace.name, role: 'ADMIN' };
     });
-    return { id: workspace.id, name: workspace.name, role: 'ADMIN' };
   },
 };

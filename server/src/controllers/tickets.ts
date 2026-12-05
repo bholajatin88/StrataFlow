@@ -28,17 +28,17 @@ export function createTicketController(tickets: TicketService) {
       requireJson(req);
       const input = ticketCreateSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Invalid ticket data.');
-      res.status(201).json({ ticket: await tickets.create(res.locals.workspaceId, input.data) });
+      res.status(201).json({ ticket: await tickets.create(res.locals.workspaceId, input.data, res.locals.actorIdentityId) });
     },
     async update(req: Request, res: WorkspaceResponse): Promise<void> {
       requireJson(req);
       const input = ticketUpdateSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Invalid ticket data.');
-      res.json({ ticket: await tickets.update(res.locals.workspaceId, ticketId(req), input.data) });
+      res.json({ ticket: await tickets.update(res.locals.workspaceId, ticketId(req), input.data, res.locals.actorIdentityId) });
     },
     async remove(req: Request, res: WorkspaceResponse): Promise<void> {
       if (res.locals.workspaceRole !== 'ADMIN') throw new HttpError(403, 'Only workspace admins can delete tickets.');
-      await tickets.remove(res.locals.workspaceId, ticketId(req));
+      await tickets.remove(res.locals.workspaceId, ticketId(req), res.locals.actorIdentityId);
       res.status(204).end();
     },
   };

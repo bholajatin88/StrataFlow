@@ -13,17 +13,19 @@ access and optional Claude-assisted triage.
   revocable application sessions, and verified-user workspace setup.
 - Workspace-scoped ticket CRUD with membership checks and pagination.
 - Prisma schema for users, workspaces, memberships, tickets, application
-  sessions, AI audit logs, and proposed general audit events.
+  sessions, AI audit logs, and general audit events.
 
-**This is not production-ready.** Member and role management, audit logging,
-and deployment are not implemented yet. Database
-migration and live authentication integration still need verification. Ticket
+**This is not production-ready.** Member and role management and complete audit
+logging are not implemented yet. Deployment, account rate limiting, database
+migrations, and live authentication integration still need verification. Ticket
 routes check workspace membership; future data access must also be scoped and
 authorized by workspace.
 
-The analysis endpoint is **unauthenticated and local development only**. The
-server binds to `127.0.0.1` and refuses to start with `NODE_ENV=production`.
-Do not expose it publicly through a proxy or deploy it. Calls send the supplied
+The analysis endpoint is **unauthenticated and local development only**; it is
+not registered when `NODE_ENV=production`. Development binds to `127.0.0.1`.
+Production startup requires explicit opt-in and HTTPS configuration, but must
+not be used with production data until proxy and integration checks are complete.
+Do not expose the development server publicly. Analysis calls send the supplied
 text to Anthropic and may incur costs; do not send sensitive data without appropriate
 authorization. Results are not saved and no audit record is created yet.
 
@@ -85,14 +87,23 @@ Run Prisma commands from `server`, where the project's Prisma version is
 installed. Prisma 7 reads database settings through `prisma.config.ts`, and
 does not regenerate the client automatically after migrations.
 
-The checked-in migrations include application sessions and a table reserved for
-future general audit events. Session records store a hash of a random browser
+The checked-in migrations include application sessions and a general audit
+events table. Session records store a hash of a random browser
 token and encrypted provider tokens, never plaintext tokens. Session identity
 IDs refer to Supabase users rather than the local `User` table, since users can
-sign in before creating a workspace. Audit events are not written yet. Their
-optional identity and workspace identifiers have no foreign keys so that failed
+sign in before creating a workspace. Successful workspace creation and ticket
+mutations write audit events in the same transaction as the change; the change
+fails if the audit event cannot be saved. Authentication and failed-operation
+auditing remain unimplemented. Audit events' optional identity and workspace
+identifiers have no foreign keys so that failed
 authentication and deleted entities can still be recorded. Future audit code
 must avoid passwords, tokens, cookies, and raw request bodies.
+
+Audit events older than 90 days are automatically deleted in batches when the
+API runs with `DATABASE_URL` configured. Cleanup starts at server startup and
+then runs daily; errors are logged and retried hourly. A sleeping or stopped
+server cannot run cleanup, so deletion may be delayed until it starts again.
+Apply the audit-retention index migration before starting this version.
 
 ### Development demo data
 
@@ -229,9 +240,28 @@ requests must send an `Origin` matching `CLIENT_ORIGIN` and
 requests through CORS preflight; do not broaden the allowed origin without a
 security review. Cookies are HttpOnly
 and SameSite=Strict. `SECURE_COOKIES` defaults to `false` for local HTTP; set
-it to `true` when using HTTPS and an HTTPS `CLIENT_ORIGIN`. The server is deliberately
-local-only: production requires HTTPS/Secure cookies, a deployment-specific
-origin and CSRF review, and a strategy for cross-site browser restrictions.
+it to `true` when using HTTPS and an HTTPS `CLIENT_ORIGIN`. Production startup
+requires `PUBLIC_SERVER_ENABLED=true`, `SECURE_COOKIES=true`, an exact HTTPS
+`CLIENT_ORIGIN`, and valid database, Supabase, and session-key configuration; it
+binds to `0.0.0.0` and the configured `PORT`. Use isolated staging resources
+first; the opt-in does not mean the deployment is verified.
+
+Production limits email-based registration, sign-in, email verification,
+verification resend, and recovery requests together to 20 attempts per account
+per 15-minute window. Counters are shared through PostgreSQL and use a keyed
+hash rather than storing the email. A database failure blocks these requests.
+This account limit does not provide IP-based protection and can temporarily
+block a targeted account. Recovery-link submission has no account identifier
+and is not covered by this limit. Provider limits and further abuse controls
+remain important. Expired counters are cleaned automatically while the server
+is running.
+
+The Render static client must proxy `/api/*` to the server without a browser
+redirect, preserving methods, request headers and cookies. Place that rewrite
+before the Angular catch-all. Verify this with staging data before use: Render's
+separate `onrender.com` hostnames are different sites, so direct cross-site
+requests do not meet the `SameSite=Strict` cookie design. Check login, session
+restoration, logout, CSRF rejection and cookie flags in a browser.
 Application sessions expire after 30 minutes of inactivity or one hour after
 sign-in, whichever comes first. The **Manage sessions** screen lists active
 devices and lets users end other sessions. Revocation is checked on protected
@@ -297,8 +327,8 @@ Run `npm run build` in either project and `npm test -- --watch=false` in
 ## Planned tech stack and cloud architecture
 
 - **Frontend (`client`):** Angular standalone components, signals, reactive
-  forms, TypeScript, and Tailwind CSS; planned hosting on Vercel. Tailwind has
-  not been configured yet.
+  forms, TypeScript, and Tailwind CSS; a Render static site is configured,
+  with Vercel as an alternative. Tailwind has not been configured yet.
 - **Backend (`server`):** Node.js, TypeScript, Express, and Zod validation;
   planned hosting on Render.
 - **Database and ORM:** PostgreSQL and Prisma; Neon or Supabase free tier are
@@ -393,8 +423,9 @@ strataflow/
 
 ### Phase 5: Cloud deployment and documentation
 
-- [ ] Deploy the server to Render and the client to Vercel, with production
-  environment variables and an API URL.
+- [ ] Deploy the server to Render and connect it to the Render static client
+  (or a Vercel alternative), with production environment variables and an API
+  URL.
 - [ ] Verify end-to-end CORS and cookie security, including
   `SameSite=None; Secure` where cross-site cookies are required.
 - [ ] Verify the demo login flow after its security controls are implemented.

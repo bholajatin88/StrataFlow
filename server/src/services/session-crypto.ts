@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { HttpError } from '../errors/http-error.ts';
 
@@ -20,6 +20,11 @@ function encryptionKey(): Buffer {
 
 export function newSessionToken(): string {
   return randomBytes(32).toString('base64url');
+}
+
+export function hashRateLimitEmail(email: string): string {
+  const key = createHmac('sha256', encryptionKey()).update('auth-rate-limit-v1').digest();
+  return createHmac('sha256', key).update(email).digest('hex');
 }
 
 export function hashSessionToken(token: string): string {

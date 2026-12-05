@@ -5,8 +5,9 @@ import { requireJson } from '../middleware/json.ts';
 import { credentialsSchema, resendVerificationSchema, resetPasswordSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
 import { identifierSchema } from '../schemas/tickets.ts';
 import type { AuthService } from '../services/auth.ts';
+import type { AuthRateLimiter } from '../services/auth-rate-limit.ts';
 
-export function createAuthController(auth: AuthService, secureCookies: boolean) {
+export function createAuthController(auth: AuthService, secureCookies: boolean, rateLimit?: AuthRateLimiter) {
   const accessOptions: CookieOptions = { httpOnly: true, secure: secureCookies, sameSite: 'strict', path: '/api' };
   const refreshOptions: CookieOptions = { httpOnly: true, secure: secureCookies, sameSite: 'strict', path: '/api/auth' };
   function clearLegacyCookies(res: Response): void {
@@ -27,6 +28,7 @@ export function createAuthController(auth: AuthService, secureCookies: boolean) 
       requireJson(req);
       const input = credentialsSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Provide a valid email and a password of 8 to 128 characters.');
+      await rateLimit?.(input.data.email);
       await auth.identity.register(input.data.email, input.data.password);
       res.status(202).json({ message: 'If registration is available, check your email for a verification code.' });
     },
@@ -35,6 +37,7 @@ export function createAuthController(auth: AuthService, secureCookies: boolean) 
       requireJson(req);
       const input = verificationSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Provide a valid email and a verification code of 6 to 10 digits.');
+      await rateLimit?.(input.data.email);
       await auth.identity.verifyEmail(input.data.email, input.data.code);
       res.json({ message: 'Email verified. You can now sign in.' });
     },
@@ -43,6 +46,7 @@ export function createAuthController(auth: AuthService, secureCookies: boolean) 
       requireJson(req);
       const input = resendVerificationSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Provide a valid email address.');
+      await rateLimit?.(input.data.email);
       await auth.identity.resendVerification(input.data.email);
       res.status(202).json({ message: 'If the address is eligible, check your email for a verification code.' });
     },
@@ -51,6 +55,7 @@ export function createAuthController(auth: AuthService, secureCookies: boolean) 
       requireJson(req);
       const input = resendVerificationSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Provide a valid email address.');
+      await rateLimit?.(input.data.email);
       await auth.identity.requestPasswordReset(input.data.email);
       res.status(202).json({ message: 'If the address is eligible, check your email for a recovery link.' });
     },
@@ -68,6 +73,7 @@ export function createAuthController(auth: AuthService, secureCookies: boolean) 
       requireJson(req);
       const input = credentialsSchema.safeParse(req.body);
       if (!input.success) throw new HttpError(400, 'Provide a valid email and password.');
+      await rateLimit?.(input.data.email);
       const session = await auth.identity.login(input.data.email, input.data.password);
       let token: string;
       try {

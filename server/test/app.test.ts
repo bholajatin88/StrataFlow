@@ -35,6 +35,34 @@ test('returns a validated analysis', async () => {
   });
 });
 
+test('does not expose the development analysis endpoint in production', async () => {
+  const previous = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] = 'production';
+  let productionServer: Server;
+  try {
+    productionServer = createApp(async () => {
+      throw new Error('Production must not call the analysis service.');
+    }).listen(0, '127.0.0.1');
+  } finally {
+    if (previous === undefined) delete process.env['NODE_ENV'];
+    else process.env['NODE_ENV'] = previous;
+  }
+
+  await new Promise<void>((resolve) => productionServer.once('listening', resolve));
+  try {
+    const port = (productionServer.address() as AddressInfo).port;
+    const response = await fetch(`http://127.0.0.1:${port}/api/analysis`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Ticket description' }),
+    });
+    assert.equal(response.status, 404);
+    const health = await fetch(`http://127.0.0.1:${port}/api/health`);
+    assert.equal(health.status, 200);
+  } finally {
+    await new Promise<void>((resolve, reject) => productionServer.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('exposes configured verification expiry with a default and rejects invalid settings', async () => {
   const previous = process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
   try {

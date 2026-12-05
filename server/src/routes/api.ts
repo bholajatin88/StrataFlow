@@ -5,6 +5,7 @@ import { createTicketRouter } from './tickets.ts';
 import type { Analyze } from '../services/analysis.ts';
 import type { AuthService } from '../services/auth.ts';
 import type { TicketService } from '../services/tickets.ts';
+import type { AuthRateLimiter } from '../services/auth-rate-limit.ts';
 
 export function createApiRouter(
   analyze: Analyze,
@@ -13,6 +14,7 @@ export function createApiRouter(
   clientOrigin: string | undefined,
   secureCookies: boolean,
   registrationEnabled: boolean,
+  rateLimit?: AuthRateLimiter,
 ) {
   const router = Router();
   const expiryValue = process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
@@ -28,8 +30,10 @@ export function createApiRouter(
   router.get('/auth/settings', (_req, res) => {
     res.set('Cache-Control', 'no-store').json({ verificationCodeExpirySeconds });
   });
-  router.post('/analysis', createAnalysisController(analyze));
-  router.use('/auth', createAuthRouter(auth, clientOrigin, secureCookies, registrationEnabled));
+  if (process.env['NODE_ENV'] !== 'production') {
+    router.post('/analysis', createAnalysisController(analyze));
+  }
+  router.use('/auth', createAuthRouter(auth, clientOrigin, secureCookies, registrationEnabled, rateLimit));
   router.use('/workspaces/:workspaceId/tickets', createTicketRouter(auth, tickets, clientOrigin));
 
   return router;

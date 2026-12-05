@@ -4,10 +4,11 @@ import { createAuthController } from '../controllers/auth.ts';
 import { authOrigin } from '../middleware/auth-origin.ts';
 import { HttpError } from '../errors/http-error.ts';
 import type { AuthService } from '../services/auth.ts';
+import type { AuthRateLimiter } from '../services/auth-rate-limit.ts';
 
-export function createAuthRouter(auth: AuthService, clientOrigin: string | undefined, secureCookies: boolean, registrationEnabled: boolean) {
+export function createAuthRouter(auth: AuthService, clientOrigin: string | undefined, secureCookies: boolean, registrationEnabled: boolean, rateLimit?: AuthRateLimiter) {
   const router = Router();
-  const controller = createAuthController(auth, secureCookies);
+  const controller = createAuthController(auth, secureCookies, rateLimit);
 
   router.use(authOrigin(clientOrigin));
   router.use(cookieParser());

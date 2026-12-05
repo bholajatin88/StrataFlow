@@ -107,6 +107,36 @@ test('registers without starting a session', async () => {
   assert.equal(response.headers.get('set-cookie'), null);
 });
 
+test('shares the account rate limit across authentication operations', async () => {
+  const counts = new Map<string, number>();
+  const limiter = async (email: string) => {
+    const count = (counts.get(email) ?? 0) + 1;
+    counts.set(email, count);
+    if (count > 20) throw new HttpError(429, 'Too many authentication attempts. Try again later.');
+  };
+  const limitedServer = createApp(undefined, createAuthService(identity, workspaces, sessions), origin, undefined, undefined, 'true', limiter)
+    .listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => limitedServer.once('listening', resolve));
+  try {
+    const port = (limitedServer.address() as AddressInfo).port;
+    const url = `http://127.0.0.1:${port}/api/auth`;
+    const headers = { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
+    for (let i = 0; i < 20; i++) {
+      const response = await fetch(`${url}/login`, {
+        method: 'POST', headers, body: JSON.stringify({ email: 'USER@example.com', password: 'wrong-password' }),
+      });
+      assert.equal(response.status, 401);
+    }
+    const blocked = await fetch(`${url}/request-password-reset`, {
+      method: 'POST', headers, body: JSON.stringify({ email: user.email }),
+    });
+    assert.equal(blocked.status, 429);
+    assert.equal(counts.get(user.email), 21);
+  } finally {
+    await new Promise<void>((resolve, reject) => limitedServer.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('disables registration by default and when false, without blocking existing users', async () => {
   const previous = process.env['REGISTRATION_ENABLED'];
   delete process.env['REGISTRATION_ENABLED'];
@@ -285,7 +315,7 @@ test('marks authentication and clearing cookies secure when HTTPS is configured'
     assert.equal(login.status, 200);
     const cookies = login.headers.getSetCookie();
     assert.equal(cookies.length, 3);
-    assert.ok(cookies.every((cookie) => cookie.includes('Secure') && cookie.includes('HttpOnly')));
+    assert.ok(cookies.every((cookie) => cookie.includes('Secure') && cookie.includes('HttpOnly') && cookie.includes('SameSite=Strict')));
     const logout = await fetch(`${url}/logout`, {
       method: 'POST',
       headers: { Origin: httpsOrigin, Cookie: cookies.find((cookie) => cookie.startsWith('strataflow_session='))!.split(';')[0]!, 'X-StrataFlow-Request': '1' },

@@ -16,6 +16,7 @@ const origin = 'http://127.0.0.1:4200';
 const cookieA = 'strataflow_session=token-a';
 const cookieB = 'strataflow_session=token-b';
 const cookieAdminA = 'strataflow_session=token-admin-a';
+const mutationActors: string[] = [];
 const records: Ticket[] = [{
   id: 'ticket-b', workspaceId: 'workspace-b', title: 'Private ticket',
   description: 'Private', status: 'OPEN', priority: 'MEDIUM',
@@ -64,7 +65,8 @@ const tickets: TicketRepository = {
   async get(workspaceId, id) {
     return records.find((ticket) => ticket.workspaceId === workspaceId && ticket.id === id) ?? null;
   },
-  async create(workspaceId, input) {
+  async create(workspaceId, input, actorIdentityId) {
+    mutationActors.push(actorIdentityId);
     const ticket: Ticket = {
       id: 'ticket-a', workspaceId, title: input.title, description: input.description,
       priority: input.priority ?? 'MEDIUM', status: input.status ?? 'OPEN',
@@ -73,7 +75,8 @@ const tickets: TicketRepository = {
     records.push(ticket);
     return ticket;
   },
-  async update(workspaceId, id, input) {
+  async update(workspaceId, id, input, actorIdentityId) {
+    mutationActors.push(actorIdentityId);
     const ticket = records.find((item) => item.workspaceId === workspaceId && item.id === id);
     if (!ticket) return null;
     if (input.title !== undefined) ticket.title = input.title;
@@ -82,7 +85,8 @@ const tickets: TicketRepository = {
     if (input.priority !== undefined) ticket.priority = input.priority;
     return ticket;
   },
-  async remove(workspaceId, id) {
+  async remove(workspaceId, id, actorIdentityId) {
+    mutationActors.push(actorIdentityId);
     const index = records.findIndex((ticket) => ticket.workspaceId === workspaceId && ticket.id === id);
     if (index < 0) return false;
     records.splice(index, 1);
@@ -111,6 +115,7 @@ test('requires authentication and workspace membership', async () => {
 });
 
 test('members can create, list and update, while only admins can delete', async () => {
+  mutationActors.length = 0;
   const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
   const created = await fetch(`${baseUrl}/workspace-a/tickets`, {
     method: 'POST', headers, body: JSON.stringify({ title: ' Issue ', description: 'Details' }),
@@ -144,6 +149,7 @@ test('members can create, list and update, while only admins can delete', async 
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, {
     method: 'DELETE', headers: { ...headers, Cookie: cookieAdminA },
   })).status, 204);
+  assert.deepEqual(mutationActors, ['user-a', 'user-a', 'admin-a']);
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, { headers: { Cookie: cookieA } })).status, 404);
 });
 

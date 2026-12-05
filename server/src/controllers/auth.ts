@@ -2,19 +2,17 @@ import type { CookieOptions, Request, Response } from 'express';
 import { HttpError } from '../errors/http-error.ts';
 import { accessCookie, readCookie, refreshCookie } from '../middleware/cookies.ts';
 import { requireJson } from '../middleware/json.ts';
-import { credentialsSchema, resendVerificationSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
+import { credentialsSchema, resendVerificationSchema, resetPasswordSchema, verificationSchema, workspaceSetupSchema } from '../schemas/auth.ts';
 import type { AuthService } from '../services/auth.ts';
 import type { IdentitySession } from '../services/identity.ts';
 
-const accessOptions: CookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api' };
-const refreshOptions: CookieOptions = { httpOnly: true, sameSite: 'strict', path: '/api/auth' };
-
-function setSession(res: Response, session: IdentitySession): void {
-  res.cookie(accessCookie, session.accessToken, { ...accessOptions, maxAge: session.expiresIn * 1000 });
-  res.cookie(refreshCookie, session.refreshToken, refreshOptions);
-}
-
-export function createAuthController(auth: AuthService) {
+export function createAuthController(auth: AuthService, secureCookies: boolean) {
+  const accessOptions: CookieOptions = { httpOnly: true, secure: secureCookies, sameSite: 'strict', path: '/api' };
+  const refreshOptions: CookieOptions = { httpOnly: true, secure: secureCookies, sameSite: 'strict', path: '/api/auth' };
+  function setSession(res: Response, session: IdentitySession): void {
+    res.cookie(accessCookie, session.accessToken, { ...accessOptions, maxAge: session.expiresIn * 1000 });
+    res.cookie(refreshCookie, session.refreshToken, refreshOptions);
+  }
   return {
     async register(req: Request, res: Response): Promise<void> {
       requireJson(req);
@@ -38,6 +36,24 @@ export function createAuthController(auth: AuthService) {
       if (!input.success) throw new HttpError(400, 'Provide a valid email address.');
       await auth.identity.resendVerification(input.data.email);
       res.status(202).json({ message: 'If the address is eligible, check your email for a verification code.' });
+    },
+
+    async requestPasswordReset(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = resendVerificationSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid email address.');
+      await auth.identity.requestPasswordReset(input.data.email);
+      res.status(202).json({ message: 'If the address is eligible, check your email for a recovery link.' });
+    },
+
+    async resetPassword(req: Request, res: Response): Promise<void> {
+      requireJson(req);
+      const input = resetPasswordSchema.safeParse(req.body);
+      if (!input.success) throw new HttpError(400, 'Provide a valid recovery link and a password of 8 to 128 characters.');
+      await auth.identity.resetPassword(input.data.tokenHash, input.data.password);
+      res.clearCookie(accessCookie, accessOptions);
+      res.clearCookie(refreshCookie, refreshOptions);
+      res.json({ message: 'Password updated. Sign in with your new password.' });
     },
 
     async login(req: Request, res: Response): Promise<void> {

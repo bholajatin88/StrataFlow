@@ -6,6 +6,7 @@ import { httpErrorMessage, isRequestTimeout } from './core/http-error-message';
 import { AppView } from './core/models/app-view.model';
 import type { Session } from './core/models/session.model';
 import { createCredentialsForm, createVerificationForm } from './features/auth/forms/auth.forms';
+import { emailValidators, passwordValidators } from './features/auth/forms/auth.validators';
 import { createWorkspaceForm } from './features/workspaces/forms/workspace.forms';
 import { TicketBoard } from './features/tickets/ticket-board';
 
@@ -45,8 +46,19 @@ export class App implements OnInit {
   protected readonly registerForm = createCredentialsForm(this.forms);
   protected readonly verifyForm = createVerificationForm(this.forms);
   protected readonly workspaceForm = createWorkspaceForm(this.forms);
+  protected readonly recoveryForm = this.forms.group({ email: ['', emailValidators] });
+  protected readonly resetForm = this.forms.group({ password: ['', passwordValidators] });
+  private recoveryToken = '';
 
   ngOnInit(): void {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    if (fragment.has('reset_password')) {
+      this.recoveryToken = fragment.get('reset_password') ?? '';
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      this.view.set(AppView.ResetPassword);
+      if (!this.recoveryToken) this.error.set('The recovery link is invalid. Request a new link.');
+      return;
+    }
     this.restore();
   }
 
@@ -66,16 +78,56 @@ export class App implements OnInit {
     });
   }
 
-  protected show(view: AppView.Login | AppView.Register | AppView.Verify): void {
+  protected show(view: AppView.Login | AppView.Register | AppView.Verify | AppView.ForgotPassword): void {
     if (view === AppView.Verify && !this.verifyForm.controls.email.value && this.loginForm.controls.email.valid) {
       this.verifyForm.controls.email.setValue(this.loginForm.controls.email.value);
     }
+    if (view === AppView.ForgotPassword && this.loginForm.controls.email.valid) {
+      this.recoveryForm.controls.email.setValue(this.loginForm.controls.email.value);
+    }
+    this.recoveryToken = '';
+    this.resetForm.reset();
     this.loginForm.controls.password.reset();
     this.registerForm.controls.password.reset();
     this.error.set('');
     this.notice.set('');
     this.view.set(view);
     if (view === AppView.Verify) this.loadVerificationSettings();
+  }
+
+  protected requestPasswordReset(): void {
+    if (this.busy() || this.recoveryForm.invalid) {
+      this.recoveryForm.markAllAsTouched();
+      return;
+    }
+    this.startRequest();
+    this.auth.requestPasswordReset(this.recoveryForm.controls.email.value).subscribe({
+      next: () => {
+        this.notice.set('If the address is eligible, check your email for a recovery link.');
+        this.busy.set(false);
+      },
+      error: (error: unknown) => this.requestFailed(error),
+    });
+  }
+
+  protected resetPassword(): void {
+    if (this.busy() || this.resetForm.invalid || !this.recoveryToken) {
+      this.resetForm.markAllAsTouched();
+      if (!this.recoveryToken) this.error.set('The recovery link is invalid. Request a new link.');
+      return;
+    }
+    this.startRequest();
+    this.auth.resetPassword(this.recoveryToken, this.resetForm.controls.password.value).subscribe({
+      next: () => {
+        this.recoveryToken = '';
+        this.resetForm.reset();
+        this.loginForm.controls.password.reset();
+        this.notice.set('Password updated. Sign in with your new password.');
+        this.view.set(AppView.Login);
+        this.busy.set(false);
+      },
+      error: (error: unknown) => this.requestFailed(error),
+    });
   }
 
   protected loadVerificationSettings(): void {

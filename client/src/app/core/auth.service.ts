@@ -34,6 +34,17 @@ export class AuthService {
     return this.http.post('/api/auth/resend-verification', { email }).pipe(map(() => undefined));
   }
 
+  requestPasswordReset(email: string): Observable<void> {
+    return this.http.post('/api/auth/request-password-reset', { email }).pipe(map(() => undefined));
+  }
+
+  resetPassword(tokenHash: string, password: string): Observable<void> {
+    return this.http.post('/api/auth/reset-password', { tokenHash, password }).pipe(
+      tap(() => this.session.set(null)),
+      map(() => undefined),
+    );
+  }
+
   login(email: string, password: string): Observable<Session> {
     return this.http.post('/api/auth/login', { email, password }).pipe(
       switchMap(() => this.loadSession()),

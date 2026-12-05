@@ -73,6 +73,111 @@ test('resends signup confirmation and surfaces provider rate limits', async () =
   }
 });
 
+test('requests a recovery email and surfaces provider rate limits', async () => {
+  const previousUrl = process.env['SUPABASE_URL'];
+  const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  process.env['SUPABASE_URL'] = 'https://auth.example.test';
+  process.env['SUPABASE_PUBLISHABLE_KEY'] = 'test-publishable-key';
+  let requests = 0;
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(new URL(input instanceof Request ? input.url : input.toString()).pathname, '/auth/v1/recover');
+    assert.equal(JSON.parse(String(init?.body)).email, 'user@example.com');
+    requests++;
+    return requests === 1
+      ? Response.json({})
+      : Response.json({ error_code: 'over_email_send_rate_limit', msg: 'Rate limit' }, { status: 429 });
+  });
+  try {
+    await supabaseIdentity.requestPasswordReset('user@example.com');
+    await assert.rejects(supabaseIdentity.requestPasswordReset('user@example.com'), (error: unknown) =>
+      error instanceof HttpError && error.status === 429,
+    );
+  } finally {
+    fetchMock.mock.restore();
+    if (previousUrl === undefined) delete process.env['SUPABASE_URL'];
+    else process.env['SUPABASE_URL'] = previousUrl;
+    if (previousKey === undefined) delete process.env['SUPABASE_PUBLISHABLE_KEY'];
+    else process.env['SUPABASE_PUBLISHABLE_KEY'] = previousKey;
+  }
+});
+
+test('exchanges a recovery hash, updates the password and revokes sessions', async () => {
+  const previousUrl = process.env['SUPABASE_URL'];
+  const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];
+  process.env['SUPABASE_URL'] = 'https://auth.example.test';
+  process.env['SUPABASE_PUBLISHABLE_KEY'] = 'test-publishable-key';
+  const calls: string[] = [];
+  let updateFails = false;
+  let verifyFails = false;
+  let logoutFails = false;
+  const fetchMock = mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    calls.push(url.pathname);
+    if (url.pathname === '/auth/v1/verify') {
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        token_hash: 'recovery-hash', type: 'recovery', gotrue_meta_security: {},
+      });
+      if (verifyFails) return Response.json({ msg: 'Expired token' }, { status: 401 });
+      return Response.json({
+        access_token: 'temporary-access-token', refresh_token: 'temporary-refresh-token',
+        expires_in: 3600, token_type: 'bearer',
+        user: { id: 'user-id', email: 'user@example.com', email_confirmed_at: '2026-01-01T00:00:00Z' },
+      });
+    }
+    if (url.pathname === '/auth/v1/user') {
+      assert.equal(init?.method, 'PUT');
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer temporary-access-token');
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        password: 'new-password', code_challenge: null, code_challenge_method: null,
+      });
+      return updateFails
+        ? Response.json({ msg: 'Password rejected' }, { status: 422 })
+        : Response.json({ id: 'user-id', email: 'user@example.com' });
+    }
+    if (url.pathname === '/auth/v1/logout') {
+      assert.equal(url.searchParams.get('scope'), 'global');
+      assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer temporary-access-token');
+      if (logoutFails) return Response.json({ msg: 'Provider unavailable' }, { status: 500 });
+      return new Response(null, { status: 204 });
+    }
+    throw new Error('Unexpected provider request');
+  });
+  try {
+    await supabaseIdentity.resetPassword('recovery-hash', 'new-password');
+    assert.deepEqual(calls, ['/auth/v1/verify', '/auth/v1/user', '/auth/v1/logout']);
+    calls.length = 0;
+    updateFails = true;
+    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+      error instanceof HttpError && error.status === 400 && error.message.includes('request a new recovery link'),
+    );
+    assert.deepEqual(calls, ['/auth/v1/verify', '/auth/v1/user', '/auth/v1/logout']);
+    calls.length = 0;
+    verifyFails = true;
+    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+      error instanceof HttpError && error.status === 400 && error.message.includes('invalid or expired'),
+    );
+    assert.deepEqual(calls, ['/auth/v1/verify']);
+    calls.length = 0;
+    verifyFails = false;
+    updateFails = false;
+    logoutFails = true;
+    const log = mock.method(console, 'error', () => {});
+    try {
+      await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+        error instanceof HttpError && error.status === 502 && error.message.includes('may have changed'),
+      );
+    } finally {
+      log.mock.restore();
+    }
+  } finally {
+    fetchMock.mock.restore();
+    if (previousUrl === undefined) delete process.env['SUPABASE_URL'];
+    else process.env['SUPABASE_URL'] = previousUrl;
+    if (previousKey === undefined) delete process.env['SUPABASE_PUBLISHABLE_KEY'];
+    else process.env['SUPABASE_PUBLISHABLE_KEY'] = previousKey;
+  }
+});
+
 test('distinguishes unverified email from invalid credentials during login', async () => {
   const previousUrl = process.env['SUPABASE_URL'];
   const previousKey = process.env['SUPABASE_PUBLISHABLE_KEY'];

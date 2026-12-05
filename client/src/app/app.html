@@ -44,7 +44,34 @@
         <div class="actions">
           <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Register)">Create an account</button>
           <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Verify)">Enter a verification code</button>
+          <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.ForgotPassword)">Forgot password?</button>
         </div>
+      }
+      @case (View.ForgotPassword) {
+        <h2 id="form-title">Recover your password</h2>
+        <p>Enter your email to request a password recovery link.</p>
+        <form [formGroup]="recoveryForm" (ngSubmit)="requestPasswordReset()">
+          <label for="recovery-email">Email</label>
+          <input id="recovery-email" type="email" autocomplete="email" formControlName="email" required>
+          @if (recoveryForm.invalid && recoveryForm.touched) {
+            <p class="validation">Enter a valid email address.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Sending...' : 'Send recovery link' }}</button>
+        </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Login)">Back to sign in</button>
+      }
+      @case (View.ResetPassword) {
+        <h2 id="form-title">Set a new password</h2>
+        <form [formGroup]="resetForm" (ngSubmit)="resetPassword()">
+          <label for="reset-password">New password</label>
+          <input id="reset-password" type="password" autocomplete="new-password" formControlName="password" required>
+          <p class="hint">Use 8 to 128 characters.</p>
+          @if (resetForm.invalid && resetForm.touched) {
+            <p class="validation">Enter a password of 8 to 128 characters.</p>
+          }
+          <button type="submit" [disabled]="busy()">{{ busy() ? 'Updating...' : 'Update password' }}</button>
+        </form>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.ForgotPassword)">Request a new link</button>
       }
       @case (View.Register) {
         <h2 id="form-title">Create an account</h2>

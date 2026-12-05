@@ -14,6 +14,8 @@ export interface IdentityProvider {
   register(email: string, password: string): Promise<void>;
   resendVerification(email: string): Promise<void>;
   verifyEmail(email: string, code: string): Promise<void>;
+  requestPasswordReset(email: string): Promise<void>;
+  resetPassword(tokenHash: string, password: string): Promise<void>;
   login(email: string, password: string): Promise<IdentitySession>;
   getUser(accessToken: string): Promise<Identity>;
   refresh(refreshToken: string): Promise<IdentitySession>;

@@ -17,3 +17,8 @@ export const verificationSchema = z.strictObject({
 });
 
 export const resendVerificationSchema = z.strictObject({ email: emailSchema });
+
+export const resetPasswordSchema = z.strictObject({
+  tokenHash: z.string().min(1).max(512),
+  password: z.string().min(8).max(128),
+});

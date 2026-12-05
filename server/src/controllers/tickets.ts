@@ -37,6 +37,7 @@ export function createTicketController(tickets: TicketService) {
       res.json({ ticket: await tickets.update(res.locals.workspaceId, ticketId(req), input.data) });
     },
     async remove(req: Request, res: WorkspaceResponse): Promise<void> {
+      if (res.locals.workspaceRole !== 'ADMIN') throw new HttpError(403, 'Only workspace admins can delete tickets.');
       await tickets.remove(res.locals.workspaceId, ticketId(req));
       res.status(204).end();
     },

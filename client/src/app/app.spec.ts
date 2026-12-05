@@ -62,7 +62,7 @@ describe('App authentication', () => {
   it('registers and verifies an email before sign-in', () => {
     signedOut();
     expect(element('h2').textContent).toContain('Welcome');
-    element<HTMLButtonElement>('.actions button:last-child').click();
+    element<HTMLButtonElement>('.actions button:nth-child(2)').click();
     fixture.detectChanges();
     expect(element('h2').textContent).toContain('Create an account');
     enter('#register-email', user.email);
@@ -70,6 +70,7 @@ describe('App authentication', () => {
     submit();
     const registration = http.expectOne('/api/auth/register');
     expect(registration.request.withCredentials).toBe(true);
+    expect(registration.request.headers.get('X-StrataFlow-Request')).toBe('1');
     expect(registration.request.body).toEqual({ email: user.email, password: 'password123' });
     registration.flush({}, { status: 202, statusText: 'Accepted' });
     http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
@@ -90,7 +91,7 @@ describe('App authentication', () => {
     signedOut();
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
-    element<HTMLButtonElement>('.actions button:last-child').click();
+    element<HTMLButtonElement>('.actions button:nth-child(2)').click();
     http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
     fixture.detectChanges();
     expect(element('section').textContent).toContain('expire 10 minutes');
@@ -162,7 +163,7 @@ describe('App authentication', () => {
     signedOut();
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
-    element<HTMLButtonElement>('.actions button:last-child').click();
+    element<HTMLButtonElement>('.actions button:nth-child(2)').click();
     http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 600 });
     fixture.detectChanges();
     enter('#verify-email', user.email);
@@ -185,7 +186,7 @@ describe('App authentication', () => {
     signedOut();
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
-    element<HTMLButtonElement>('.actions button:last-child').click();
+    element<HTMLButtonElement>('.actions button:nth-child(2)').click();
     http.expectOne('/api/auth/settings').flush({}, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
     expect(element('[role="alert"]').textContent).toContain('Could not load');
@@ -197,6 +198,42 @@ describe('App authentication', () => {
     http.expectOne('/api/auth/settings').flush({ verificationCodeExpirySeconds: 90 });
     fixture.detectChanges();
     expect(element('section').textContent).toContain('expire 90 seconds');
+  });
+
+  it('requests a recovery link without disclosing whether the email exists', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    fixture.detectChanges();
+    enter('#recovery-email', user.email);
+    submit();
+    const request = http.expectOne('/api/auth/request-password-reset');
+    expect(request.request.body).toEqual({ email: user.email });
+    expect(request.request.headers.get('X-StrataFlow-Request')).toBe('1');
+    request.flush({}, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+    expect(element('[role="status"]').textContent).toContain('If the address is eligible');
+  });
+
+  it('removes the recovery token from the URL and sends it only when the new password is submitted', () => {
+    window.history.replaceState(null, '', '/#reset_password=valid-hash');
+    try {
+      fixture.detectChanges();
+      expect(window.location.hash).toBe('');
+      http.expectNone('/api/auth/me');
+      http.expectNone('/api/auth/reset-password');
+      enter('#reset-password', 'new-password');
+      submit();
+      const request = http.expectOne('/api/auth/reset-password');
+      expect(request.request.body).toEqual({ tokenHash: 'valid-hash', password: 'new-password' });
+      request.flush({});
+      fixture.detectChanges();
+      expect(element('[role="status"]').textContent).toContain('Password updated');
+      expect(element('h2').textContent).toContain('Sign in');
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('shows session on successful restoration', () => {

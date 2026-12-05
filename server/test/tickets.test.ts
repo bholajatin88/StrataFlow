@@ -14,6 +14,7 @@ import { createTicketService } from '../src/services/tickets.ts';
 const origin = 'http://127.0.0.1:4200';
 const cookieA = 'strataflow_access=token-a';
 const cookieB = 'strataflow_access=token-b';
+const cookieAdminA = 'strataflow_access=token-admin-a';
 const records: Ticket[] = [{
   id: 'ticket-b', workspaceId: 'workspace-b', title: 'Private ticket',
   description: 'Private', status: 'OPEN', priority: 'MEDIUM',
@@ -24,10 +25,13 @@ const identity: IdentityProvider = {
   async register() { throw new Error('Not used in this test.'); },
   async resendVerification() { throw new Error('Not used in this test.'); },
   async verifyEmail() { throw new Error('Not used in this test.'); },
+  async requestPasswordReset() { throw new Error('Not used in this test.'); },
+  async resetPassword() { throw new Error('Not used in this test.'); },
   async login() { throw new Error('Not used in this test.'); },
   async getUser(token) {
     if (token === 'token-a') return { id: 'user-a', email: 'a@example.com' };
     if (token === 'token-b') return { id: 'user-b', email: 'b@example.com' };
+    if (token === 'token-admin-a') return { id: 'admin-a', email: 'admin@example.com' };
     throw new HttpError(401, 'Invalid session.');
   },
   async refresh() { throw new Error('Not used in this test.'); },
@@ -37,6 +41,7 @@ const identity: IdentityProvider = {
 const workspaces: WorkspaceRepository = {
   async list(userId) {
     if (userId === 'user-a') return [{ id: 'workspace-a', name: 'A', role: 'MEMBER' }];
+    if (userId === 'admin-a') return [{ id: 'workspace-a', name: 'A', role: 'ADMIN' }];
     return [{ id: 'workspace-b', name: 'B', role: 'ADMIN' }];
   },
   async createFirst() { throw new Error('Not used in this test.'); },
@@ -95,8 +100,8 @@ test('requires authentication and workspace membership', async () => {
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets`, { headers: { Cookie: 'strataflow_access=bad' } })).status, 401);
 });
 
-test('member can create, list, update, and delete tickets in their workspace', async () => {
-  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json' };
+test('members can create, list and update, while only admins can delete', async () => {
+  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
   const created = await fetch(`${baseUrl}/workspace-a/tickets`, {
     method: 'POST', headers, body: JSON.stringify({ title: ' Issue ', description: 'Details' }),
   });
@@ -121,17 +126,24 @@ test('member can create, list, update, and delete tickets in their workspace', a
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, { headers: { Cookie: cookieA } })).status, 200);
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, {
     method: 'DELETE', headers,
+  })).status, 403);
+  assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, {
+    method: 'DELETE', headers: { Origin: origin, Cookie: cookieAdminA },
+  })).status, 403);
+  assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, { headers: { Cookie: cookieA } })).status, 200);
+  assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, {
+    method: 'DELETE', headers: { ...headers, Cookie: cookieAdminA },
   })).status, 204);
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets/ticket-a`, { headers: { Cookie: cookieA } })).status, 404);
 });
 
 test('ticket IDs cannot cross workspace boundaries', async () => {
-  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json' };
+  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
   for (const method of ['GET', 'PATCH', 'DELETE']) {
     const response = await fetch(`${baseUrl}/workspace-a/tickets/ticket-b`, {
       method, headers, ...(method === 'PATCH' ? { body: JSON.stringify({ title: 'Changed' }) } : {}),
     });
-    assert.equal(response.status, 404);
+    assert.equal(response.status, method === 'DELETE' ? 403 : 404);
   }
   const own = await fetch(`${baseUrl}/workspace-b/tickets/ticket-b`, { headers: { Cookie: cookieB } });
   assert.equal((await own.json()).ticket.title, 'Private ticket');
@@ -161,7 +173,7 @@ test('reports whether the next page exists without returning extra tickets', asy
 });
 
 test('rejects invalid input and untrusted origins', async () => {
-  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json' };
+  const headers = { Origin: origin, Cookie: cookieA, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
   for (const body of [
     { title: '', description: 'Details' },
     { title: 'Valid', description: 'Details', workspaceId: 'workspace-b' },

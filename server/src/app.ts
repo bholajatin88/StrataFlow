@@ -16,12 +16,23 @@ export function createApp(
   auth: AuthService = createAuthService(supabaseIdentity, workspaceRepository),
   clientOrigin: string | undefined = process.env['CLIENT_ORIGIN'],
   tickets: TicketService = createTicketService(ticketRepository),
+  secureCookies: string | undefined = process.env['SECURE_COOKIES'],
+  registrationEnabled: string | undefined = process.env['REGISTRATION_ENABLED'],
 ) {
+  if (secureCookies !== undefined && secureCookies !== 'true' && secureCookies !== 'false') {
+    throw new Error('SECURE_COOKIES must be true or false.');
+  }
+  if (secureCookies === 'true' && (!clientOrigin || !URL.canParse(clientOrigin) || new URL(clientOrigin).protocol !== 'https:')) {
+    throw new Error('SECURE_COOKIES requires an HTTPS CLIENT_ORIGIN.');
+  }
+  if (registrationEnabled !== undefined && registrationEnabled !== 'true' && registrationEnabled !== 'false') {
+    throw new Error('REGISTRATION_ENABLED must be true or false.');
+  }
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
-  app.use('/api', createApiRouter(analyze, auth, tickets, clientOrigin));
+  app.use('/api', createApiRouter(analyze, auth, tickets, clientOrigin, secureCookies === 'true', registrationEnabled === 'true'));
   app.use(errorHandler);
 
   return app;

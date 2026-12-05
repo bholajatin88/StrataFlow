@@ -33,7 +33,7 @@ function identitySession(session: Session): IdentitySession {
   };
 }
 
-function providerFailure(operation: string, error?: AuthError): never {
+function providerFailure(operation: string, error?: AuthError, message = 'Authentication provider request failed.'): never {
   const code = error?.code;
   const safeCode = code && /^[a-z][a-z0-9_]{0,63}$/.test(code) ? code : 'unknown';
   const hint = error?.message === 'Error sending confirmation email'
@@ -42,7 +42,7 @@ function providerFailure(operation: string, error?: AuthError): never {
       ? 'provider database failed to save user'
       : 'none';
   console.error(`Supabase ${operation} failed with status ${error?.status ?? 'unknown'} (code: ${safeCode}; hint: ${hint}).`);
-  throw new HttpError(502, 'Authentication provider request failed.');
+  throw new HttpError(502, message);
 }
 
 export const supabaseIdentity: IdentityProvider = {
@@ -83,6 +83,44 @@ export const supabaseIdentity: IdentityProvider = {
     if (error) {
       if (error.status === 429) throw new HttpError(429, 'Too many verification requests. Please try again later.');
       providerFailure('verification resend', error);
+    }
+  },
+
+  async requestPasswordReset(email) {
+    const { error } = await client().auth.resetPasswordForEmail(email);
+    if (error) {
+      if (error.status === 429) throw new HttpError(429, 'Too many password recovery requests. Please try again later.');
+      providerFailure('password recovery request', error);
+    }
+  },
+
+  async resetPassword(tokenHash, password) {
+    const auth = client().auth;
+    const { data, error } = await auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+    if (error) {
+      if (error.status === 429) throw new HttpError(429, 'Too many password recovery attempts. Please try again later.');
+      if (error.status === 400 || error.status === 401 || error.status === 403 || error.status === 422) {
+        throw new HttpError(400, 'The recovery link is invalid or expired. Request a new link.');
+      }
+      providerFailure('password recovery verification', error);
+    }
+    if (!data.session) providerFailure('password recovery verification');
+    let updateError: AuthError | null;
+    try {
+      ({ error: updateError } = await auth.updateUser({ password }));
+    } finally {
+      const { error: logoutError } = await auth.admin.signOut(data.session.access_token, 'global');
+      if (logoutError) {
+        providerFailure('password recovery session revocation', logoutError,
+          'The password may have changed, but sessions could not be revoked. Sign in or request a new link.');
+      }
+    }
+    if (updateError) {
+      if (updateError.status === 400 || updateError.status === 422) {
+        throw new HttpError(400, 'The password could not be updated. Check the password policy and request a new recovery link.');
+      }
+      providerFailure('password recovery update', updateError,
+        'The password may not have changed. Request a new recovery link.');
     }
   },
 

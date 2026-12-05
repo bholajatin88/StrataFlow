@@ -136,6 +136,15 @@ describe('Ticket management', () => {
     expect(element('app-ticket-board').textContent).not.toContain('First issue');
   });
 
+  it('does not offer ticket deletion to workspace members', () => {
+    click('Team B');
+    expectPage('workspace-2', 1).flush({ tickets: [{ ...ticket, workspaceId: 'workspace-2' }], page: 1, limit: 20, hasNextPage: false });
+    fixture.detectChanges();
+    const buttons = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('app-ticket-board button'));
+    expect(buttons.some((button) => button.textContent?.trim() === 'Delete')).toBe(false);
+    expect(buttons.some((button) => button.textContent?.trim() === 'Edit')).toBe(true);
+  });
+
   it('keeps entered data and displays errors when a ticket cannot be created', () => {
     click('Team A');
     expectPage('workspace-1', 1).flush({ tickets: [], page: 1, limit: 20, hasNextPage: false });

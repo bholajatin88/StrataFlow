@@ -18,6 +18,8 @@ const session: IdentitySession = {
 };
 let registered = false;
 let resentEmail: string | undefined;
+let recoveryEmail: string | undefined;
+let recoveryPassword: string | undefined;
 let verified = false;
 let verifiedCode: string | undefined;
 let loggedOut = false;
@@ -33,6 +35,11 @@ const identity: IdentityProvider = {
     if (email !== user.email) throw new HttpError(400, 'Invalid code.');
     verified = true;
     verifiedCode = code;
+  },
+  async requestPasswordReset(email) { recoveryEmail = email; },
+  async resetPassword(tokenHash, password) {
+    if (tokenHash !== 'valid-hash') throw new HttpError(400, 'The recovery link is invalid or expired. Request a new link.');
+    recoveryPassword = password;
   },
   async login(email, password) {
     if (email === 'unverified@example.com' && password === 'valid-password') {
@@ -66,7 +73,14 @@ let server: Server;
 let baseUrl: string;
 
 before(async () => {
-  server = createApp(undefined, createAuthService(identity, workspaces), origin).listen(0, '127.0.0.1');
+  const previous = process.env['REGISTRATION_ENABLED'];
+  process.env['REGISTRATION_ENABLED'] = 'true';
+  try {
+    server = createApp(undefined, createAuthService(identity, workspaces), origin).listen(0, '127.0.0.1');
+  } finally {
+    if (previous === undefined) delete process.env['REGISTRATION_ENABLED'];
+    else process.env['REGISTRATION_ENABLED'] = previous;
+  }
   await new Promise<void>((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/auth`;
 });
@@ -77,7 +91,7 @@ after(async () => {
 
 test('registers without starting a session', async () => {
   const response = await fetch(`${baseUrl}/register`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ email: 'USER@example.com', password: 'valid-password' }),
   });
   assert.equal(response.status, 202);
@@ -85,10 +99,52 @@ test('registers without starting a session', async () => {
   assert.equal(response.headers.get('set-cookie'), null);
 });
 
+test('disables registration by default and when false, without blocking existing users', async () => {
+  const previous = process.env['REGISTRATION_ENABLED'];
+  delete process.env['REGISTRATION_ENABLED'];
+  try {
+    for (const setting of [undefined, 'false']) {
+      const disabledServer = createApp(undefined, createAuthService(identity, workspaces), origin, undefined, undefined, setting)
+        .listen(0, '127.0.0.1');
+      await new Promise<void>((resolve) => disabledServer.once('listening', resolve));
+      try {
+        const port = (disabledServer.address() as AddressInfo).port;
+        const url = `http://127.0.0.1:${port}/api/auth`;
+        const headers = { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
+        registered = false;
+        const registration = await fetch(`${url}/register`, {
+          method: 'POST', headers, body: JSON.stringify({ email: user.email, password: 'valid-password' }),
+        });
+        assert.equal(registration.status, 403);
+        assert.deepEqual(await registration.json(), { error: 'Registration is currently disabled.' });
+        assert.equal(registered, false);
+        for (const [path, body] of [
+          ['login', { email: user.email, password: 'valid-password' }],
+          ['verify-email', { email: user.email, code: '123456' }],
+          ['resend-verification', { email: user.email }],
+          ['request-password-reset', { email: user.email }],
+        ] as const) {
+          const response = await fetch(`${url}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+          assert.ok(response.ok, `${path} returned ${response.status}`);
+        }
+      } finally {
+        await new Promise<void>((resolve, reject) => disabledServer.close((error) => error ? reject(error) : resolve()));
+      }
+    }
+    assert.throws(
+      () => createApp(undefined, undefined, origin, undefined, undefined, 'yes'),
+      /REGISTRATION_ENABLED must be true or false/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env['REGISTRATION_ENABLED'];
+    else process.env['REGISTRATION_ENABLED'] = previous;
+  }
+});
+
 test('resends verification with validated email and handles rate limits', async () => {
   const resend = (body: object, suppliedOrigin = origin) => fetch(`${baseUrl}/resend-verification`, {
     method: 'POST',
-    headers: { Origin: suppliedOrigin, 'Content-Type': 'application/json' },
+    headers: { Origin: suppliedOrigin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify(body),
   });
   const response = await resend({ email: 'USER@example.com' });
@@ -104,9 +160,31 @@ test('resends verification with validated email and handles rate limits', async 
   assert.equal((await resend({ email: 'limited@example.com' })).status, 429);
 });
 
+test('requests and completes password recovery with CSRF and input validation', async () => {
+  const headers = { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
+  const request = (path: string, body: object, requestHeaders = headers) => fetch(`${baseUrl}/${path}`, {
+    method: 'POST', headers: requestHeaders, body: JSON.stringify(body),
+  });
+  const sent = await request('request-password-reset', { email: 'USER@example.com' });
+  assert.equal(sent.status, 202);
+  assert.equal(recoveryEmail, user.email);
+  assert.deepEqual(await sent.json(), { message: 'If the address is eligible, check your email for a recovery link.' });
+  assert.equal((await request('request-password-reset', { email: 'invalid' })).status, 400);
+  assert.equal((await request('reset-password', { tokenHash: '', password: 'valid-password' })).status, 400);
+  assert.equal((await request('reset-password', { tokenHash: 'invalid', password: 'valid-password' })).status, 400);
+  assert.equal((await request('reset-password', { tokenHash: 'valid-hash', password: 'short' })).status, 400);
+  assert.equal((await request('reset-password', { tokenHash: 'valid-hash', password: 'valid-password' },
+    { ...headers, Origin: 'http://attacker.example' })).status, 403);
+  const reset = await request('reset-password', { tokenHash: 'valid-hash', password: 'valid-password' });
+  assert.equal(reset.status, 200);
+  assert.equal(recoveryPassword, 'valid-password');
+  assert.match(reset.headers.get('set-cookie') ?? '', /strataflow_access=;/);
+  assert.match(reset.headers.get('set-cookie') ?? '', /strataflow_refresh=;/);
+});
+
 test('verifies an email code without issuing a session', async () => {
   const response = await fetch(`${baseUrl}/verify-email`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ email: user.email, code: '123456' }),
   });
   assert.equal(response.status, 200);
@@ -114,7 +192,7 @@ test('verifies an email code without issuing a session', async () => {
   assert.equal(response.headers.get('set-cookie'), null);
   for (const code of ['00123456', '0012345678']) {
     const accepted = await fetch(`${baseUrl}/verify-email`, {
-      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
       body: JSON.stringify({ email: user.email, code }),
     });
     assert.equal(accepted.status, 200);
@@ -122,7 +200,7 @@ test('verifies an email code without issuing a session', async () => {
   }
   for (const code of ['12345', '12345678901', '12345a']) {
     const invalid = await fetch(`${baseUrl}/verify-email`, {
-      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
       body: JSON.stringify({ email: user.email, code }),
     });
     assert.equal(invalid.status, 400);
@@ -131,24 +209,33 @@ test('verifies an email code without issuing a session', async () => {
 
 test('rejects invalid credentials and cross-origin state changes', async () => {
   const invalid = await fetch(`${baseUrl}/login`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ email: user.email, password: 'bad-password' }),
   });
   assert.equal(invalid.status, 401);
   assert.equal(invalid.headers.get('set-cookie'), null);
   for (const suppliedOrigin of ['http://attacker.example', undefined]) {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
     if (suppliedOrigin) headers['Origin'] = suppliedOrigin;
     const response = await fetch(`${baseUrl}/login`, {
       method: 'POST', headers, body: JSON.stringify({ email: user.email, password: 'valid-password' }),
     });
     assert.equal(response.status, 403);
   }
+  for (const header of [undefined, 'incorrect']) {
+    const headers: Record<string, string> = { Origin: origin, 'Content-Type': 'application/json' };
+    if (header) headers['X-StrataFlow-Request'] = header;
+    const response = await fetch(`${baseUrl}/login`, {
+      method: 'POST', headers, body: JSON.stringify({ email: user.email, password: 'valid-password' }),
+    });
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('set-cookie'), null);
+  }
 });
 
 test('returns a distinct unverified-email response without starting a session', async () => {
   const response = await fetch(`${baseUrl}/login`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ email: 'unverified@example.com', password: 'valid-password' }),
   });
   assert.equal(response.status, 403);
@@ -162,11 +249,12 @@ test('returns a distinct unverified-email response without starting a session', 
 test('supports credentialed CORS only for the configured origin', async () => {
   const response = await fetch(`${baseUrl}/login`, {
     method: 'OPTIONS',
-    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' },
+    headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,x-strataflow-request' },
   });
   assert.equal(response.status, 204);
   assert.equal(response.headers.get('access-control-allow-origin'), origin);
   assert.equal(response.headers.get('access-control-allow-credentials'), 'true');
+  assert.match(response.headers.get('access-control-allow-headers') ?? '', /x-strataflow-request/i);
   const denied = await fetch(`${baseUrl}/login`, {
     method: 'OPTIONS',
     headers: { Origin: 'http://attacker.example', 'Access-Control-Request-Method': 'POST' },
@@ -174,9 +262,38 @@ test('supports credentialed CORS only for the configured origin', async () => {
   assert.equal(denied.status, 403);
 });
 
+test('marks authentication and clearing cookies secure when HTTPS is configured', async () => {
+  const httpsOrigin = 'https://app.example.test';
+  const secureServer = createApp(undefined, createAuthService(identity, workspaces), httpsOrigin, undefined, 'true')
+    .listen(0, '127.0.0.1');
+  await new Promise<void>((resolve) => secureServer.once('listening', resolve));
+  try {
+    const port = (secureServer.address() as AddressInfo).port;
+    const url = `http://127.0.0.1:${port}/api/auth`;
+    const login = await fetch(`${url}/login`, {
+      method: 'POST', headers: { Origin: httpsOrigin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
+      body: JSON.stringify({ email: user.email, password: 'valid-password' }),
+    });
+    assert.equal(login.status, 200);
+    const cookies = login.headers.getSetCookie();
+    assert.equal(cookies.length, 2);
+    assert.ok(cookies.every((cookie) => cookie.includes('Secure') && cookie.includes('HttpOnly')));
+    const logout = await fetch(`${url}/logout`, {
+      method: 'POST',
+      headers: { Origin: httpsOrigin, Cookie: cookies.map((cookie) => cookie.split(';')[0]).join('; '), 'X-StrataFlow-Request': '1' },
+    });
+    assert.equal(logout.status, 204);
+    assert.ok(logout.headers.getSetCookie().every((cookie) => cookie.includes('Secure')));
+  } finally {
+    await new Promise<void>((resolve, reject) => secureServer.close((error) => error ? reject(error) : resolve()));
+  }
+  assert.throws(() => createApp(undefined, undefined, origin, undefined, 'true'), /requires an HTTPS CLIENT_ORIGIN/);
+  assert.throws(() => createApp(undefined, undefined, httpsOrigin, undefined, 'invalid'), /must be true or false/);
+});
+
 test('login, verified workspace setup, refresh, and logout', async () => {
   const login = await fetch(`${baseUrl}/login`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ email: user.email, password: 'valid-password' }),
   });
   assert.equal(login.status, 200);
@@ -190,7 +307,7 @@ test('login, verified workspace setup, refresh, and logout', async () => {
   assert.deepEqual(await beforeSetup.json(), { user, workspaces: [], needsWorkspace: true });
 
   const setup = await fetch(`${baseUrl}/workspace`, {
-    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ name: ' My workspace ' }),
   });
   assert.equal(setup.status, 201);
@@ -202,13 +319,13 @@ test('login, verified workspace setup, refresh, and logout', async () => {
   assert.deepEqual(await afterSetup.json(), { user, workspaces: [membership], needsWorkspace: false });
 
   const refresh = await fetch(`${baseUrl}/refresh`, {
-    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader },
+    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'X-StrataFlow-Request': '1' },
   });
   assert.equal(refresh.status, 200);
   assert.equal(refresh.headers.getSetCookie().length, 2);
 
   const logout = await fetch(`${baseUrl}/logout`, {
-    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader },
+    method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'X-StrataFlow-Request': '1' },
   });
   assert.equal(logout.status, 204);
   assert.equal(loggedOut, true);
@@ -218,7 +335,7 @@ test('login, verified workspace setup, refresh, and logout', async () => {
 
 test('workspace setup requires an authenticated user', async () => {
   const response = await fetch(`${baseUrl}/workspace`, {
-    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' },
+    method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' },
     body: JSON.stringify({ name: 'Unauthorized' }),
   });
   assert.equal(response.status, 401);

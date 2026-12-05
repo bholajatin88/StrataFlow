@@ -23,6 +23,11 @@ export function authOrigin(clientOrigin: string | undefined): RequestHandler {
       next(new HttpError(403, 'Request origin is not allowed.'));
       return;
     }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' &&
+      req.get('X-StrataFlow-Request') !== '1') {
+      next(new HttpError(403, 'Request security header is required.'));
+      return;
+    }
     corsHandler(req, res, next);
   };
 }

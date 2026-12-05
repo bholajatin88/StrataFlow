@@ -11,6 +11,8 @@ export function createApiRouter(
   auth: AuthService,
   tickets: TicketService,
   clientOrigin: string | undefined,
+  secureCookies: boolean,
+  registrationEnabled: boolean,
 ) {
   const router = Router();
   const expiryValue = process.env['VERIFICATION_CODE_EXPIRY_SECONDS'];
@@ -27,7 +29,7 @@ export function createApiRouter(
     res.set('Cache-Control', 'no-store').json({ verificationCodeExpirySeconds });
   });
   router.post('/analysis', createAnalysisController(analyze));
-  router.use('/auth', createAuthRouter(auth, clientOrigin));
+  router.use('/auth', createAuthRouter(auth, clientOrigin, secureCookies, registrationEnabled));
   router.use('/workspaces/:workspaceId/tickets', createTicketRouter(auth, tickets, clientOrigin));
 
   return router;

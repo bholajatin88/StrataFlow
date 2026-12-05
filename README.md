@@ -12,7 +12,8 @@ access and optional Claude-assisted triage.
 - Backend Supabase email/password authentication, email-code verification,
   HttpOnly session cookies, and verified-user workspace setup.
 - Workspace-scoped ticket CRUD with membership checks and pagination.
-- Prisma schema for users, workspaces, memberships, tickets, and AI audit logs.
+- Prisma schema for users, workspaces, memberships, tickets, AI audit logs, and
+  proposed application sessions and general audit events.
 
 **This is not production-ready.** Member and role management, audit logging,
 and deployment are not implemented yet. Database
@@ -52,12 +53,19 @@ frontend origin. Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` only when you
 want to make real Claude calls. A database is not required to start the API;
 workspace setup and session membership lookup do require one.
 
+Registration through the application API is disabled by default. To allow it
+for local development, set `REGISTRATION_ENABLED=true` in `server/.env` and
+restart the server; only `true` and `false` are valid values. Existing users
+can still sign in, verify their email, and request a replacement code when
+registration is disabled. The API flag does not prevent direct Supabase
+sign-ups: also disable sign-ups in Supabase when registration must be closed.
+
 ```powershell
 npm run prisma:validate
 npm run prisma:generate
-# When a development database is available, create and apply the first migration.
+# When a development database is available, apply the checked-in migrations.
 # Stop if Prisma proposes a reset of a database containing data you need.
-npx --no-install prisma migrate dev --name init
+npx --no-install prisma migrate dev
 npm run prisma:generate
 npm run dev
 ```
@@ -65,6 +73,22 @@ npm run dev
 Run Prisma commands from `server`, where the project's Prisma version is
 installed. Prisma 7 reads database settings through `prisma.config.ts`, and
 does not regenerate the client automatically after migrations.
+
+The checked-in migrations include tables for future application sessions and
+general audit events. They only prepare the database: the application does not
+yet create or check these sessions or write these audit events. Applying the
+migration alone does not provide immediate revocation, session expiry, device
+management, or operation logging.
+
+Session records are intended to store a hash of a random browser token and an
+encrypted provider-token envelope, never plaintext tokens. The key identifier
+supports future key rotation; revoked records may have their encrypted tokens
+removed. Inactivity and maximum lifetime must be enforced by future application
+code. Session identity IDs refer to Supabase users rather than the local `User`
+table, since users can sign in before creating a workspace. Audit events use
+optional identity and workspace identifiers without foreign keys so that failed
+authentication and deleted entities can still be recorded. Future audit code
+must avoid passwords, tokens, cookies, and raw request bodies.
 
 ### Development demo data
 
@@ -144,7 +168,7 @@ other addresses; see [Supabase SMTP documentation](https://supabase.com/docs/gui
 
 The local flow is:
 
-1. `POST /api/auth/register` with JSON `email` and `password`.
+1. If registration is enabled, `POST /api/auth/register` with JSON `email` and `password`.
 2. `POST /api/auth/verify-email` with JSON `email` and the numeric `code`
    (6 to 10 digits, matching your Supabase configuration).
    If a code is missed or expired, use `POST /api/auth/resend-verification`
@@ -164,7 +188,24 @@ The Angular UI implements this flow and restores sessions when the page loads.
 These endpoints require a working Supabase project; workspace operations also
 require migrated PostgreSQL. Authentication tests use mocked providers and do
 not verify connectivity to either service.
-Password recovery is not implemented yet.
+
+For local password recovery, set Supabase's **Authentication > URL Configuration
+> Site URL** to the exact frontend origin (for example `http://127.0.0.1:4200`),
+and copy [the recovery template](server/email-templates/reset-password.html)
+into **Authentication > Email Templates > Reset password**. The template must
+use `{{ .TokenHash }}` and link to that frontend; the default confirmation URL
+does not implement this flow. Configure email delivery as described above.
+Changing the Site URL may affect other Supabase emails and redirect defaults.
+From sign-in, choose **Forgot password?**, request a link, then open it in the
+same configured frontend and enter a new password. The recovery token is held
+in the URL fragment and removed from the address bar when the app loads; if
+the page is refreshed before submission, reopen the email link. A link can
+only be used once; if the provider rejects the new password or the reset fails
+after verification, request a new link. Supabase's password policy also applies.
+The app asks Supabase to revoke all refresh sessions after a reset, but existing
+access tokens can remain valid until expiry. Immediate revocation and
+device/session management are not implemented yet. Do not use this local HTTP
+flow for real accounts: HTTPS and production security review are still required.
 
 Server error logs include Supabase operation, HTTP status, and provider error
 code when available. For recognized registration failures, they may also
@@ -176,8 +217,12 @@ sharing them.
 
 For local development, use the same host (`127.0.0.1`) for the frontend and
 API. Requests to the auth API must include credentials, and state-changing
-requests must send an `Origin` matching `CLIENT_ORIGIN`. Cookies are HttpOnly
-and SameSite=Strict, but not Secure on local HTTP. The server is deliberately
+requests must send an `Origin` matching `CLIENT_ORIGIN` and
+`X-StrataFlow-Request: 1`. The custom header forces browser cross-origin
+requests through CORS preflight; do not broaden the allowed origin without a
+security review. Cookies are HttpOnly
+and SameSite=Strict. `SECURE_COOKIES` defaults to `false` for local HTTP; set
+it to `true` when using HTTPS and an HTTPS `CLIENT_ORIGIN`. The server is deliberately
 local-only: production requires HTTPS/Secure cookies, a deployment-specific
 origin and CSRF review, and a strategy for cross-site browser restrictions.
 Logout revokes the Supabase session's refresh token; already-issued access
@@ -191,8 +236,8 @@ accepts `page` (default 1) and `limit` (default 20, maximum 100). Use
 the response's `hasNextPage` flag to navigate; the API does not return a total
 count. Use
 `/api/workspaces/:workspaceId/tickets/:ticketId` to get, update, or delete a
-ticket. `ADMIN` and `MEMBER` workspace members can manage tickets; requests
-from non-members return 404. Ticket lookups and changes are always scoped to
+ticket. `ADMIN` and `MEMBER` workspace members can create and edit tickets;
+only `ADMIN` can delete them. Requests from non-members return 404. Ticket lookups and changes are always scoped to
 the requested workspace. State-changing requests require the configured Origin.
 
 Ticket creation requires `title` and `description`; `status` and `priority`

@@ -71,12 +71,14 @@
           <div class="actions">
             <button type="button" [disabled]="busy() || loading()" (click)="viewTicket(ticket)">View</button>
             <button type="button" [disabled]="busy() || loading()" (click)="edit(ticket)">Edit</button>
-            @if (deletingId() === ticket.id) {
-              <span>Deleting also removes related AI audit logs.</span>
-              <button type="button" [disabled]="busy() || loading()" (click)="remove(ticket.id)">Confirm delete</button>
-              <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(null)">Cancel delete</button>
-            } @else {
-              <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(ticket.id)">Delete</button>
+            @if (workspace().role === 'ADMIN') {
+              @if (deletingId() === ticket.id) {
+                <span>Deleting also removes related AI audit logs.</span>
+                <button type="button" [disabled]="busy() || loading()" (click)="remove(ticket.id)">Confirm delete</button>
+                <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(null)">Cancel delete</button>
+              } @else {
+                <button type="button" [disabled]="busy() || loading()" (click)="deletingId.set(ticket.id)">Delete</button>
+              }
             }
           </div>
         </li>

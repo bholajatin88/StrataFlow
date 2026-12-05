@@ -252,14 +252,16 @@ describe('App authentication', () => {
     expect(element('li').textContent).toContain('Team');
   });
 
-  it('shows welcome when session restoration fails', () => {
+  it('reports a session restoration failure and allows retrying', () => {
     fixture.detectChanges();
     http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
     fixture.detectChanges();
-    expect(element('h2').textContent).toContain('Welcome to StrataFlow');
-    element<HTMLButtonElement>('.actions button:first-child').click();
+    expect(element('h2').textContent).toContain('Could not check your session');
+    element<HTMLButtonElement>('button').click();
+    http.expectOne('/api/auth/me').flush({}, { status: 401, statusText: 'Unauthorized' });
+    http.expectOne('/api/auth/refresh').flush({}, { status: 401, statusText: 'Unauthorized' });
     fixture.detectChanges();
-    expect(element('h2').textContent).toContain('Sign in');
+    expect(element('h2').textContent).toContain('Welcome to StrataFlow');
   });
 
   it('shows a session timeout and allows retrying', () => {
@@ -311,9 +313,7 @@ describe('App authentication', () => {
   });
 
   it('shows session and sign-in errors without treating them as successful authentication', () => {
-    fixture.detectChanges();
-    http.expectOne('/api/auth/me').error(new ProgressEvent('error'));
-    fixture.detectChanges();
+    signedOut();
     expect(element('h2').textContent).toContain('Welcome');
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
@@ -327,5 +327,36 @@ describe('App authentication', () => {
     fixture.detectChanges();
     expect(element('[role="alert"]').textContent).toContain('Invalid email or password.');
     expect(element('h2').textContent).toContain('Sign in');
+  });
+
+  it('lists devices and ends another session without ending the current one', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/auth/me').flush(withWorkspace);
+    fixture.detectChanges();
+    const manage = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Manage sessions');
+    if (!manage) throw new Error('Missing manage sessions button');
+    manage.click();
+    http.expectOne('/api/auth/sessions').flush({
+      sessions: [
+        { id: 'current', current: true, deviceLabel: 'Current browser', lastActivityAt: '2026-01-01T12:00:00Z' },
+        { id: 'other', current: false, deviceLabel: 'Other browser', lastActivityAt: '2026-01-01T11:00:00Z' },
+      ],
+    });
+    fixture.detectChanges();
+    expect(element('section').textContent).toContain('Current session');
+    const end = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'End session');
+    if (!end) throw new Error('Missing end session button');
+    end.click();
+    const request = http.expectOne('/api/auth/sessions/other');
+    expect(request.request.method).toBe('DELETE');
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    fixture.detectChanges();
+    expect(element('section').textContent).not.toContain('Other browser');
+    expect(element('[role="status"]').textContent).toContain('Session ended');
+    element<HTMLButtonElement>('.text-button').click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Your workspaces');
   });
 });

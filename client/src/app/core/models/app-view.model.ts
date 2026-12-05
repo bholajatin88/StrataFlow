@@ -6,6 +6,7 @@ export enum AppView {
   Verify = 'verify',
   ForgotPassword = 'forgot-password',
   ResetPassword = 'reset-password',
+  Sessions = 'sessions',
   Workspace = 'workspace',
   Home = 'home',
   Error = 'error',

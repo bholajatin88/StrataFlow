@@ -30,6 +30,8 @@ export function createAuthRouter(auth: AuthService, clientOrigin: string | undef
   router.get('/me', controller.me);
   router.post('/refresh', controller.refresh);
   router.post('/logout', controller.logout);
+  router.get('/sessions', controller.listSessions);
+  router.delete('/sessions/:sessionId', controller.revokeSession);
   router.post('/workspace', controller.setupWorkspace);
   return router;
 }

@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { catchError, map, of, switchMap, tap, throwError } from 'rxjs';
 import type { Observable } from 'rxjs';
-import type { Session } from './models/session.model';
+import type { DeviceSession, Session } from './models/session.model';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -72,6 +72,18 @@ export class AuthService {
   logout(): Observable<void> {
     return this.http.post('/api/auth/logout', {}).pipe(
       tap(() => this.session.set(null)),
+      map(() => undefined),
+    );
+  }
+
+  listSessions(): Observable<DeviceSession[]> {
+    return this.withRefresh(() => this.http.get<{ sessions: DeviceSession[] }>('/api/auth/sessions')).pipe(
+      map((response) => response.sessions),
+    );
+  }
+
+  revokeSession(id: string): Observable<void> {
+    return this.withRefresh(() => this.http.delete(`/api/auth/sessions/${encodeURIComponent(id)}`)).pipe(
       map(() => undefined),
     );
   }

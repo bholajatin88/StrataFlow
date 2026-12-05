@@ -7,6 +7,8 @@ import { HttpError } from '../src/errors/http-error.ts';
 import type { WorkspaceMembership, WorkspaceRepository } from '../src/repositories/workspaces.ts';
 import { createAuthService } from '../src/services/auth.ts';
 import type { Identity, IdentityProvider, IdentitySession } from '../src/services/identity.ts';
+import { createSessionService } from '../src/services/sessions.ts';
+import { TestSessionRepository } from './session-repository.ts';
 
 const origin = 'http://127.0.0.1:4200';
 const user: Identity = { id: 'supabase-user-id', email: 'user@example.com' };
@@ -37,8 +39,9 @@ const identity: IdentityProvider = {
     verifiedCode = code;
   },
   async requestPasswordReset(email) { recoveryEmail = email; },
-  async resetPassword(tokenHash, password) {
+  async resetPassword(tokenHash, password, onVerified) {
     if (tokenHash !== 'valid-hash') throw new HttpError(400, 'The recovery link is invalid or expired. Request a new link.');
+    await onVerified(user.id);
     recoveryPassword = password;
   },
   async login(email, password) {
@@ -71,12 +74,15 @@ const workspaces: WorkspaceRepository = {
 
 let server: Server;
 let baseUrl: string;
+const sessions = createSessionService(identity, new TestSessionRepository());
+const previousSessionKey = process.env['SESSION_ENCRYPTION_KEY'];
 
 before(async () => {
+  process.env['SESSION_ENCRYPTION_KEY'] = 'ab'.repeat(32);
   const previous = process.env['REGISTRATION_ENABLED'];
   process.env['REGISTRATION_ENABLED'] = 'true';
   try {
-    server = createApp(undefined, createAuthService(identity, workspaces), origin).listen(0, '127.0.0.1');
+    server = createApp(undefined, createAuthService(identity, workspaces, sessions), origin).listen(0, '127.0.0.1');
   } finally {
     if (previous === undefined) delete process.env['REGISTRATION_ENABLED'];
     else process.env['REGISTRATION_ENABLED'] = previous;
@@ -87,6 +93,8 @@ before(async () => {
 
 after(async () => {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  if (previousSessionKey === undefined) delete process.env['SESSION_ENCRYPTION_KEY'];
+  else process.env['SESSION_ENCRYPTION_KEY'] = previousSessionKey;
 });
 
 test('registers without starting a session', async () => {
@@ -104,7 +112,7 @@ test('disables registration by default and when false, without blocking existing
   delete process.env['REGISTRATION_ENABLED'];
   try {
     for (const setting of [undefined, 'false']) {
-      const disabledServer = createApp(undefined, createAuthService(identity, workspaces), origin, undefined, undefined, setting)
+      const disabledServer = createApp(undefined, createAuthService(identity, workspaces, sessions), origin, undefined, undefined, setting)
         .listen(0, '127.0.0.1');
       await new Promise<void>((resolve) => disabledServer.once('listening', resolve));
       try {
@@ -264,7 +272,7 @@ test('supports credentialed CORS only for the configured origin', async () => {
 
 test('marks authentication and clearing cookies secure when HTTPS is configured', async () => {
   const httpsOrigin = 'https://app.example.test';
-  const secureServer = createApp(undefined, createAuthService(identity, workspaces), httpsOrigin, undefined, 'true')
+  const secureServer = createApp(undefined, createAuthService(identity, workspaces, sessions), httpsOrigin, undefined, 'true')
     .listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => secureServer.once('listening', resolve));
   try {
@@ -276,11 +284,11 @@ test('marks authentication and clearing cookies secure when HTTPS is configured'
     });
     assert.equal(login.status, 200);
     const cookies = login.headers.getSetCookie();
-    assert.equal(cookies.length, 2);
+    assert.equal(cookies.length, 3);
     assert.ok(cookies.every((cookie) => cookie.includes('Secure') && cookie.includes('HttpOnly')));
     const logout = await fetch(`${url}/logout`, {
       method: 'POST',
-      headers: { Origin: httpsOrigin, Cookie: cookies.map((cookie) => cookie.split(';')[0]).join('; '), 'X-StrataFlow-Request': '1' },
+      headers: { Origin: httpsOrigin, Cookie: cookies.find((cookie) => cookie.startsWith('strataflow_session='))!.split(';')[0]!, 'X-StrataFlow-Request': '1' },
     });
     assert.equal(logout.status, 204);
     assert.ok(logout.headers.getSetCookie().every((cookie) => cookie.includes('Secure')));
@@ -298,9 +306,10 @@ test('login, verified workspace setup, refresh, and logout', async () => {
   });
   assert.equal(login.status, 200);
   const cookies = login.headers.getSetCookie();
-  assert.equal(cookies.length, 2);
+  assert.equal(cookies.length, 3);
   assert.ok(cookies.every((cookie) => cookie.includes('HttpOnly') && cookie.includes('SameSite=Strict')));
-  const cookieHeader = cookies.map((cookie) => cookie.split(';')[0]).join('; ');
+  const cookieHeader = cookies.find((cookie) => cookie.startsWith('strataflow_session='))!.split(';')[0]!;
+  assert.doesNotMatch(cookieHeader, /access-token|refresh-token/);
   assert.deepEqual(await login.json(), { user });
 
   const beforeSetup = await fetch(`${baseUrl}/me`, { headers: { Cookie: cookieHeader } });
@@ -322,15 +331,16 @@ test('login, verified workspace setup, refresh, and logout', async () => {
     method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'X-StrataFlow-Request': '1' },
   });
   assert.equal(refresh.status, 200);
-  assert.equal(refresh.headers.getSetCookie().length, 2);
+  assert.equal(refresh.headers.getSetCookie().length, 0);
 
   const logout = await fetch(`${baseUrl}/logout`, {
     method: 'POST', headers: { Origin: origin, Cookie: cookieHeader, 'X-StrataFlow-Request': '1' },
   });
   assert.equal(logout.status, 204);
   assert.equal(loggedOut, true);
-  assert.equal(logout.headers.getSetCookie().length, 2);
+  assert.equal(logout.headers.getSetCookie().length, 3);
   assert.ok(logout.headers.getSetCookie().every((cookie) => cookie.includes('Expires=')));
+  assert.equal((await fetch(`${baseUrl}/me`, { headers: { Cookie: cookieHeader } })).status, 401);
 });
 
 test('workspace setup requires an authenticated user', async () => {
@@ -339,4 +349,43 @@ test('workspace setup requires an authenticated user', async () => {
     body: JSON.stringify({ name: 'Unauthorized' }),
   });
   assert.equal(response.status, 401);
+});
+
+test('lists and revokes another device without ending the current session', async () => {
+  const headers = { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
+  const login = async () => {
+    const response = await fetch(`${baseUrl}/login`, {
+      method: 'POST', headers, body: JSON.stringify({ email: user.email, password: 'valid-password' }),
+    });
+    assert.equal(response.status, 200);
+    return response.headers.getSetCookie().find((cookie) => cookie.startsWith('strataflow_session='))!.split(';')[0]!;
+  };
+  const currentCookie = await login();
+  const otherCookie = await login();
+  const listing = await fetch(`${baseUrl}/sessions`, { headers: { Cookie: currentCookie } });
+  assert.equal(listing.status, 200);
+  const body: { sessions: { id: string; current: boolean }[] } = await listing.json();
+  const current = body.sessions.find((item) => item.current);
+  const other = body.sessions.find((item) => !item.current);
+  assert.ok(current);
+  assert.ok(other);
+  const revoked = await fetch(`${baseUrl}/sessions/${other.id}`, {
+    method: 'DELETE', headers: { ...headers, Cookie: currentCookie },
+  });
+  assert.equal(revoked.status, 204);
+  assert.equal((await fetch(`${baseUrl}/me`, { headers: { Cookie: otherCookie } })).status, 401);
+  assert.equal((await fetch(`${baseUrl}/me`, { headers: { Cookie: currentCookie } })).status, 200);
+});
+
+test('password recovery revokes existing application sessions', async () => {
+  const headers = { Origin: origin, 'Content-Type': 'application/json', 'X-StrataFlow-Request': '1' };
+  const login = await fetch(`${baseUrl}/login`, {
+    method: 'POST', headers, body: JSON.stringify({ email: user.email, password: 'valid-password' }),
+  });
+  const cookie = login.headers.getSetCookie().find((value) => value.startsWith('strataflow_session='))!.split(';')[0]!;
+  const reset = await fetch(`${baseUrl}/reset-password`, {
+    method: 'POST', headers, body: JSON.stringify({ tokenHash: 'valid-hash', password: 'new-password' }),
+  });
+  assert.equal(reset.status, 200);
+  assert.equal((await fetch(`${baseUrl}/me`, { headers: { Cookie: cookie } })).status, 401);
 });

@@ -130,6 +130,28 @@
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Creating...' : 'Create workspace' }}</button>
         </form>
         <button class="text-button" type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="showSessions()">Manage sessions</button>
+      }
+      @case (View.Sessions) {
+        <h2 id="form-title">Manage sessions</h2>
+        <p>Sessions expire after 30 minutes of inactivity or one hour after sign-in.</p>
+        @if (busy() && deviceSessions().length === 0) {
+          <p>Loading sessions...</p>
+        }
+        <ul class="workspace-list">
+          @for (session of deviceSessions(); track session.id) {
+            <li class="workspace-item">
+              <span>{{ session.deviceLabel || 'Unknown device' }}</span>
+              <span>Last active: {{ session.lastActivityAt | date:'medium' }}</span>
+              @if (session.current) {
+                <span class="role">Current session</span>
+              } @else {
+                <button type="button" [disabled]="busy()" (click)="revokeSession(session)">End session</button>
+              }
+            </li>
+          }
+        </ul>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="backFromSessions()">Back</button>
       }
       @case (View.Home) {
         <h2 id="form-title">Your workspaces</h2>
@@ -153,6 +175,7 @@
           </ul>
         }
         <button class="sign-out" type="button" [disabled]="busy() || ticketBusy()" (click)="logout()">Sign out</button>
+        <button class="text-button" type="button" [disabled]="busy() || ticketBusy()" (click)="showSessions()">Manage sessions</button>
         @for (workspace of selectedWorkspaces(); track workspace.id) {
           <app-ticket-board [workspace]="workspace" (savingChange)="ticketBusy.set($event)" />
         }

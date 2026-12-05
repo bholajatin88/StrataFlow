@@ -14,3 +14,12 @@ export interface Session {
   workspaces: WorkspaceMembership[];
   needsWorkspace: boolean;
 }
+
+export interface DeviceSession {
+  id: string;
+  deviceLabel: string | null;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  current: boolean;
+}

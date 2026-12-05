@@ -110,6 +110,10 @@ test('exchanges a recovery hash, updates the password and revokes sessions', asy
   let updateFails = false;
   let verifyFails = false;
   let logoutFails = false;
+  const revokeSessions = async (id: string) => {
+    assert.equal(id, 'user-id');
+    calls.push('app-session-revocation');
+  };
   const fetchMock = mock.method(globalThis, 'fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
     calls.push(url.pathname);
@@ -143,17 +147,17 @@ test('exchanges a recovery hash, updates the password and revokes sessions', asy
     throw new Error('Unexpected provider request');
   });
   try {
-    await supabaseIdentity.resetPassword('recovery-hash', 'new-password');
-    assert.deepEqual(calls, ['/auth/v1/verify', '/auth/v1/user', '/auth/v1/logout']);
+    await supabaseIdentity.resetPassword('recovery-hash', 'new-password', revokeSessions);
+    assert.deepEqual(calls, ['/auth/v1/verify', 'app-session-revocation', '/auth/v1/user', '/auth/v1/logout']);
     calls.length = 0;
     updateFails = true;
-    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password', revokeSessions), (error: unknown) =>
       error instanceof HttpError && error.status === 400 && error.message.includes('request a new recovery link'),
     );
-    assert.deepEqual(calls, ['/auth/v1/verify', '/auth/v1/user', '/auth/v1/logout']);
+    assert.deepEqual(calls, ['/auth/v1/verify', 'app-session-revocation', '/auth/v1/user', '/auth/v1/logout']);
     calls.length = 0;
     verifyFails = true;
-    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+    await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password', revokeSessions), (error: unknown) =>
       error instanceof HttpError && error.status === 400 && error.message.includes('invalid or expired'),
     );
     assert.deepEqual(calls, ['/auth/v1/verify']);
@@ -163,7 +167,7 @@ test('exchanges a recovery hash, updates the password and revokes sessions', asy
     logoutFails = true;
     const log = mock.method(console, 'error', () => {});
     try {
-      await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password'), (error: unknown) =>
+      await assert.rejects(supabaseIdentity.resetPassword('recovery-hash', 'new-password', revokeSessions), (error: unknown) =>
         error instanceof HttpError && error.status === 502 && error.message.includes('may have changed'),
       );
     } finally {

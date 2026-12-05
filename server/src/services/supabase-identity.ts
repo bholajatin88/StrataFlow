@@ -94,7 +94,7 @@ export const supabaseIdentity: IdentityProvider = {
     }
   },
 
-  async resetPassword(tokenHash, password) {
+  async resetPassword(tokenHash, password, onVerified) {
     const auth = client().auth;
     const { data, error } = await auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
     if (error) {
@@ -107,6 +107,7 @@ export const supabaseIdentity: IdentityProvider = {
     if (!data.session) providerFailure('password recovery verification');
     let updateError: AuthError | null;
     try {
+      await onVerified(data.session.user.id);
       ({ error: updateError } = await auth.updateUser({ password }));
     } finally {
       const { error: logoutError } = await auth.admin.signOut(data.session.access_token, 'global');

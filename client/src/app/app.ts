@@ -1,10 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AuthService } from './core/auth.service';
-import { httpErrorMessage, isRequestTimeout } from './core/http-error-message';
+import { httpErrorMessage } from './core/http-error-message';
 import { AppView } from './core/models/app-view.model';
-import type { Session } from './core/models/session.model';
+import type { DeviceSession, Session } from './core/models/session.model';
 import { createCredentialsForm, createVerificationForm } from './features/auth/forms/auth.forms';
 import { emailValidators, passwordValidators } from './features/auth/forms/auth.validators';
 import { createWorkspaceForm } from './features/workspaces/forms/workspace.forms';
@@ -12,7 +13,7 @@ import { TicketBoard } from './features/tickets/ticket-board';
 
 @Component({
   selector: 'app-root',
-  imports: [ReactiveFormsModule, TicketBoard],
+  imports: [DatePipe, ReactiveFormsModule, TicketBoard],
   styleUrl: './app.css',
   templateUrl: './app.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,6 +39,7 @@ export class App implements OnInit {
   protected readonly notice = signal('');
   protected readonly selectedWorkspaceId = signal<string | null>(null);
   protected readonly ticketBusy = signal(false);
+  protected readonly deviceSessions = signal<DeviceSession[]>([]);
   protected readonly selectedWorkspaces = computed(() =>
     this.auth.session()?.workspaces.filter((workspace) => workspace.id === this.selectedWorkspaceId()) ?? [],
   );
@@ -68,12 +70,8 @@ export class App implements OnInit {
     this.auth.restore().subscribe({
       next: (session) => this.showSession(session),
       error: (error: unknown) => {
-        if (isRequestTimeout(error)) {
-          this.error.set(httpErrorMessage(error));
-          this.view.set(AppView.Error);
-        } else {
-          this.view.set(AppView.Welcome);
-        }
+        this.error.set(httpErrorMessage(error));
+        this.view.set(AppView.Error);
       },
     });
   }
@@ -266,6 +264,52 @@ export class App implements OnInit {
       },
       error: (error: unknown) => this.requestFailed(error),
     });
+  }
+
+  protected showSessions(): void {
+    if (this.busy() || this.ticketBusy()) return;
+    this.view.set(AppView.Sessions);
+    this.deviceSessions.set([]);
+    this.startRequest();
+    this.auth.listSessions().subscribe({
+      next: (sessions) => {
+        this.deviceSessions.set(sessions);
+        this.busy.set(false);
+      },
+      error: (error: unknown) => this.requestFailed(error),
+    });
+  }
+
+  protected revokeSession(session: DeviceSession): void {
+    if (this.busy() || session.current) return;
+    this.startRequest();
+    this.auth.revokeSession(session.id).subscribe({
+      next: () => {
+        this.deviceSessions.update((sessions) => sessions.filter((item) => item.id !== session.id));
+        this.notice.set('Session ended.');
+        this.busy.set(false);
+      },
+      error: (error: unknown) => {
+        this.error.set(httpErrorMessage(error));
+        this.auth.listSessions().subscribe({
+          next: (sessions) => {
+            this.deviceSessions.set(sessions);
+            this.busy.set(false);
+          },
+          error: (listError: unknown) => {
+            this.error.set(`${httpErrorMessage(error)} Could not refresh sessions: ${httpErrorMessage(listError)}`);
+            this.busy.set(false);
+          },
+        });
+      },
+    });
+  }
+
+  protected backFromSessions(): void {
+    if (this.busy()) return;
+    this.error.set('');
+    this.notice.set('');
+    this.showSession(this.auth.session());
   }
 
   private showSession(session: Session | null): void {

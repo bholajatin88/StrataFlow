@@ -9,12 +9,13 @@ import type { WorkspaceRepository } from '../src/repositories/workspaces.ts';
 import type { TicketRepository } from '../src/repositories/tickets.ts';
 import { createAuthService } from '../src/services/auth.ts';
 import type { IdentityProvider } from '../src/services/identity.ts';
+import type { SessionService } from '../src/services/sessions.ts';
 import { createTicketService } from '../src/services/tickets.ts';
 
 const origin = 'http://127.0.0.1:4200';
-const cookieA = 'strataflow_access=token-a';
-const cookieB = 'strataflow_access=token-b';
-const cookieAdminA = 'strataflow_access=token-admin-a';
+const cookieA = 'strataflow_session=token-a';
+const cookieB = 'strataflow_session=token-b';
+const cookieAdminA = 'strataflow_session=token-admin-a';
 const records: Ticket[] = [{
   id: 'ticket-b', workspaceId: 'workspace-b', title: 'Private ticket',
   description: 'Private', status: 'OPEN', priority: 'MEDIUM',
@@ -36,6 +37,15 @@ const identity: IdentityProvider = {
   },
   async refresh() { throw new Error('Not used in this test.'); },
   async logout() { throw new Error('Not used in this test.'); },
+};
+
+const sessions: SessionService = {
+  async authenticate(token) { return { user: await identity.getUser(token), sessionId: token }; },
+  async create() { throw new Error('Not used in this test.'); },
+  async list() { throw new Error('Not used in this test.'); },
+  async revoke() { throw new Error('Not used in this test.'); },
+  async logout() { throw new Error('Not used in this test.'); },
+  async revokeAll() { throw new Error('Not used in this test.'); },
 };
 
 const workspaces: WorkspaceRepository = {
@@ -84,7 +94,7 @@ let server: Server;
 let baseUrl: string;
 
 before(async () => {
-  server = createApp(undefined, createAuthService(identity, workspaces), origin, createTicketService(tickets))
+  server = createApp(undefined, createAuthService(identity, workspaces, sessions), origin, createTicketService(tickets))
     .listen(0, '127.0.0.1');
   await new Promise<void>((resolve) => server.once('listening', resolve));
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/workspaces`;
@@ -97,7 +107,7 @@ after(async () => {
 test('requires authentication and workspace membership', async () => {
   assert.equal((await fetch(`${baseUrl}/workspace-a/tickets`)).status, 401);
   assert.equal((await fetch(`${baseUrl}/workspace-b/tickets`, { headers: { Cookie: cookieA } })).status, 404);
-  assert.equal((await fetch(`${baseUrl}/workspace-a/tickets`, { headers: { Cookie: 'strataflow_access=bad' } })).status, 401);
+  assert.equal((await fetch(`${baseUrl}/workspace-a/tickets`, { headers: { Cookie: 'strataflow_session=bad' } })).status, 401);
 });
 
 test('members can create, list and update, while only admins can delete', async () => {

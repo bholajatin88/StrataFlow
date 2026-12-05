@@ -2,12 +2,20 @@ import { Prisma } from '@prisma/client';
 import { HttpError } from '../errors/http-error.ts';
 import type { WorkspaceRepository } from '../repositories/workspaces.ts';
 import type { Identity, IdentityProvider } from './identity.ts';
+import { sessionRepository } from '../repositories/sessions.ts';
+import { createSessionService } from './sessions.ts';
+import type { SessionService } from './sessions.ts';
 
-export function createAuthService(identity: IdentityProvider, workspaces: WorkspaceRepository) {
+export function createAuthService(
+  identity: IdentityProvider,
+  workspaces: WorkspaceRepository,
+  sessions: SessionService = createSessionService(identity, sessionRepository),
+) {
   return {
     identity,
-    async currentUser(accessToken: string) {
-      const user = await identity.getUser(accessToken);
+    sessions,
+    async currentUser(token: string) {
+      const { user } = await sessions.authenticate(token);
       const memberships = await workspaces.list(user.id);
       return { user, workspaces: memberships, needsWorkspace: memberships.length === 0 };
     },

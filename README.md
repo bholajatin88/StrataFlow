@@ -10,10 +10,10 @@ access and optional Claude-assisted triage.
   management UI.
 - Local Express API with a health check and a stateless Claude analysis endpoint.
 - Backend Supabase email/password authentication, email-code verification,
-  HttpOnly session cookies, and verified-user workspace setup.
+  revocable application sessions, and verified-user workspace setup.
 - Workspace-scoped ticket CRUD with membership checks and pagination.
-- Prisma schema for users, workspaces, memberships, tickets, AI audit logs, and
-  proposed application sessions and general audit events.
+- Prisma schema for users, workspaces, memberships, tickets, application
+  sessions, AI audit logs, and proposed general audit events.
 
 **This is not production-ready.** Member and role management, audit logging,
 and deployment are not implemented yet. Database
@@ -49,7 +49,18 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Edit `.env` locally. Set `DATABASE_URL` to your PostgreSQL connection string.
 For authentication, set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, and
 `CLIENT_ORIGIN` to your Supabase project URL, publishable key, and exact
-frontend origin. Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` only when you
+frontend origin. Set `SESSION_ENCRYPTION_KEY` to a random 32-byte key encoded as
+64 hexadecimal characters. Generate one locally with:
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+```
+
+Treat the output as a secret: put it in `server/.env`, never commit or share it,
+and use a different key for each environment. Keep the key stable across
+restarts and instances. Changing it makes existing provider credentials
+unreadable, so users must sign in again; key rotation is not implemented.
+Set `ANTHROPIC_API_KEY` and `ANTHROPIC_MODEL` only when you
 want to make real Claude calls. A database is not required to start the API;
 workspace setup and session membership lookup do require one.
 
@@ -74,19 +85,12 @@ Run Prisma commands from `server`, where the project's Prisma version is
 installed. Prisma 7 reads database settings through `prisma.config.ts`, and
 does not regenerate the client automatically after migrations.
 
-The checked-in migrations include tables for future application sessions and
-general audit events. They only prepare the database: the application does not
-yet create or check these sessions or write these audit events. Applying the
-migration alone does not provide immediate revocation, session expiry, device
-management, or operation logging.
-
-Session records are intended to store a hash of a random browser token and an
-encrypted provider-token envelope, never plaintext tokens. The key identifier
-supports future key rotation; revoked records may have their encrypted tokens
-removed. Inactivity and maximum lifetime must be enforced by future application
-code. Session identity IDs refer to Supabase users rather than the local `User`
-table, since users can sign in before creating a workspace. Audit events use
-optional identity and workspace identifiers without foreign keys so that failed
+The checked-in migrations include application sessions and a table reserved for
+future general audit events. Session records store a hash of a random browser
+token and encrypted provider tokens, never plaintext tokens. Session identity
+IDs refer to Supabase users rather than the local `User` table, since users can
+sign in before creating a workspace. Audit events are not written yet. Their
+optional identity and workspace identifiers have no foreign keys so that failed
 authentication and deleted entities can still be recorded. Future audit code
 must avoid passwords, tokens, cookies, and raw request bodies.
 
@@ -181,8 +185,10 @@ The local flow is:
 4. `GET /api/auth/me` reports the verified user and whether workspace setup
    is needed. `POST /api/auth/workspace` with JSON `name` creates the first
    workspace and admin membership together.
-5. `POST /api/auth/refresh` renews the cookies; `POST /api/auth/logout`
-   clears them and asks Supabase to revoke the session.
+5. `POST /api/auth/refresh` checks the application session and refreshes the
+   provider credentials when needed. `POST /api/auth/logout` revokes the
+   application session, clears the cookie, and asks Supabase to revoke its
+   session.
 
 The Angular UI implements this flow and restores sessions when the page loads.
 These endpoints require a working Supabase project; workspace operations also
@@ -202,10 +208,11 @@ in the URL fragment and removed from the address bar when the app loads; if
 the page is refreshed before submission, reopen the email link. A link can
 only be used once; if the provider rejects the new password or the reset fails
 after verification, request a new link. Supabase's password policy also applies.
-The app asks Supabase to revoke all refresh sessions after a reset, but existing
-access tokens can remain valid until expiry. Immediate revocation and
-device/session management are not implemented yet. Do not use this local HTTP
-flow for real accounts: HTTPS and production security review are still required.
+Before updating a password, the app revokes the user's application sessions and
+asks Supabase to revoke its sessions. Existing Supabase access tokens can remain
+valid until expiry, but revoked application sessions are no longer accepted by
+the app. Do not use this local HTTP flow for real accounts: HTTPS and production
+security review are still required.
 
 Server error logs include Supabase operation, HTTP status, and provider error
 code when available. For recognized registration failures, they may also
@@ -225,8 +232,15 @@ and SameSite=Strict. `SECURE_COOKIES` defaults to `false` for local HTTP; set
 it to `true` when using HTTPS and an HTTPS `CLIENT_ORIGIN`. The server is deliberately
 local-only: production requires HTTPS/Secure cookies, a deployment-specific
 origin and CSRF review, and a strategy for cross-site browser restrictions.
-Logout revokes the Supabase session's refresh token; already-issued access
-tokens can remain usable until they expire.
+Application sessions expire after 30 minutes of inactivity or one hour after
+sign-in, whichever comes first. The **Manage sessions** screen lists active
+devices and lets users end other sessions. Revocation is checked on protected
+requests; an operation that already passed authorization can still finish.
+Session refreshes serialize per session in PostgreSQL. Database or identity
+provider failures block authentication; a failed refresh may require signing in
+again. Existing browser sessions from before this change cannot be reused.
+Logout also asks Supabase to revoke the provider session; already-issued
+provider access tokens can remain usable until they expire.
 
 ### Ticket API
 

@@ -213,9 +213,11 @@ into **Authentication > Email Templates > Reset password**. The template must
 use `{{ .TokenHash }}` and link to that frontend; the default confirmation URL
 does not implement this flow. Configure email delivery as described above.
 Changing the Site URL may affect other Supabase emails and redirect defaults.
-From sign-in, choose **Forgot password?**, request a link, then open it in the
-same configured frontend and enter a new password. The recovery token is held
-in the URL fragment and removed from the address bar when the app loads; if
+From sign-in, choose **Forgot password?** and request a link. The app shows a
+generic confirmation without revealing whether the email address is eligible.
+Open the link in the same configured frontend and enter a new password. The
+recovery token is held in the URL fragment and removed from the address bar
+when the app loads; if
 the page is refreshed before submission, reopen the email link. A link can
 only be used once; if the provider rejects the new password or the reset fails
 after verification, request a new link. Supabase's password policy also applies.

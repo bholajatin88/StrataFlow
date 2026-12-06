@@ -204,6 +204,7 @@ describe('App authentication', () => {
     signedOut();
     element<HTMLButtonElement>('.actions button:first-child').click();
     fixture.detectChanges();
+    enter('#login-email', 'different@example.com');
     element<HTMLButtonElement>('.actions button:last-child').click();
     fixture.detectChanges();
     enter('#recovery-email', user.email);
@@ -214,6 +215,35 @@ describe('App authentication', () => {
     request.flush({}, { status: 202, statusText: 'Accepted' });
     fixture.detectChanges();
     expect(element('[role="status"]').textContent).toContain('If the address is eligible');
+    expect(element('h2').textContent).toContain('Check your email');
+    expect(fixture.nativeElement.querySelector('#recovery-email')).toBeNull();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    expect(element<HTMLInputElement>('#recovery-email').value).toBe(user.email);
+    submit();
+    http.expectOne('/api/auth/request-password-reset').flush({}, { status: 202, statusText: 'Accepted' });
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Sign in');
+  });
+
+  it('keeps the recovery form visible when sending the request fails', () => {
+    signedOut();
+    element<HTMLButtonElement>('.actions button:first-child').click();
+    fixture.detectChanges();
+    element<HTMLButtonElement>('.actions button:last-child').click();
+    fixture.detectChanges();
+    enter('#recovery-email', user.email);
+    submit();
+    http.expectOne('/api/auth/request-password-reset').flush(
+      { error: 'Too many recovery requests.' },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+    fixture.detectChanges();
+    expect(element('h2').textContent).toContain('Recover your password');
+    expect(element('[role="alert"]').textContent).toContain('Too many recovery requests');
+    expect(element<HTMLInputElement>('#recovery-email').value).toBe(user.email);
   });
 
   it('removes the recovery token from the URL and sends it only when the new password is submitted', () => {

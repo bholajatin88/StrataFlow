@@ -5,6 +5,7 @@ export enum AppView {
   Register = 'register',
   Verify = 'verify',
   ForgotPassword = 'forgot-password',
+  RecoveryEmailSent = 'recovery-email-sent',
   ResetPassword = 'reset-password',
   Sessions = 'sessions',
   Workspace = 'workspace',

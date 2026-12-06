@@ -60,6 +60,14 @@
         </form>
         <button class="text-button" type="button" [disabled]="busy()" (click)="show(View.Login)">Back to sign in</button>
       }
+      @case (View.RecoveryEmailSent) {
+        <h2 id="form-title">Check your email</h2>
+        <p>Check your inbox and spam folder for the recovery link.</p>
+        <div class="actions">
+          <button class="text-button" type="button" (click)="show(View.ForgotPassword)">Try another email</button>
+          <button class="text-button" type="button" (click)="show(View.Login)">Back to sign in</button>
+        </div>
+      }
       @case (View.ResetPassword) {
         <h2 id="form-title">Set a new password</h2>
         <form [formGroup]="resetForm" (ngSubmit)="resetPassword()">

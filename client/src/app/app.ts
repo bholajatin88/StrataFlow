@@ -80,7 +80,7 @@ export class App implements OnInit {
     if (view === AppView.Verify && !this.verifyForm.controls.email.value && this.loginForm.controls.email.valid) {
       this.verifyForm.controls.email.setValue(this.loginForm.controls.email.value);
     }
-    if (view === AppView.ForgotPassword && this.loginForm.controls.email.valid) {
+    if (view === AppView.ForgotPassword && this.view() !== AppView.RecoveryEmailSent && this.loginForm.controls.email.valid) {
       this.recoveryForm.controls.email.setValue(this.loginForm.controls.email.value);
     }
     this.recoveryToken = '';
@@ -102,6 +102,7 @@ export class App implements OnInit {
     this.auth.requestPasswordReset(this.recoveryForm.controls.email.value).subscribe({
       next: () => {
         this.notice.set('If the address is eligible, check your email for a recovery link.');
+        this.view.set(AppView.RecoveryEmailSent);
         this.busy.set(false);
       },
       error: (error: unknown) => this.requestFailed(error),

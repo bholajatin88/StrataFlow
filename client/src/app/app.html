@@ -31,12 +31,12 @@
       }
       @case (View.Login) {
         <h2 id="form-title">Sign in</h2>
-        <form [formGroup]="loginForm" (ngSubmit)="login()">
+        <form [formGroup]="loginForm" #loginSubmission="ngForm" (ngSubmit)="login()">
           <label for="login-email">Email</label>
           <input id="login-email" type="email" autocomplete="email" formControlName="email" required>
           <label for="login-password">Password</label>
           <input id="login-password" type="password" autocomplete="current-password" formControlName="password" required>
-          @if (loginForm.invalid && loginForm.touched) {
+          @if (loginForm.invalid && loginSubmission.submitted) {
             <p class="validation">Enter a valid email and a password of 8 to 128 characters.</p>
           }
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Signing in...' : 'Sign in' }}</button>
@@ -70,11 +70,11 @@
       }
       @case (View.ResetPassword) {
         <h2 id="form-title">Set a new password</h2>
-        <form [formGroup]="resetForm" (ngSubmit)="resetPassword()">
+        <form [formGroup]="resetForm" #resetSubmission="ngForm" (ngSubmit)="resetPassword()">
           <label for="reset-password">New password</label>
           <input id="reset-password" type="password" autocomplete="new-password" formControlName="password" required>
           <p class="hint">Use 8 to 128 characters.</p>
-          @if (resetForm.invalid && resetForm.touched) {
+          @if (resetForm.invalid && resetSubmission.submitted) {
             <p class="validation">Enter a password of 8 to 128 characters.</p>
           }
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Updating...' : 'Update password' }}</button>
@@ -84,13 +84,13 @@
       @case (View.Register) {
         <h2 id="form-title">Create an account</h2>
         <p>We will send a verification code to your email.</p>
-        <form [formGroup]="registerForm" (ngSubmit)="register()">
+        <form [formGroup]="registerForm" #registerSubmission="ngForm" (ngSubmit)="register()">
           <label for="register-email">Email</label>
           <input id="register-email" type="email" autocomplete="email" formControlName="email" required>
           <label for="register-password">Password</label>
           <input id="register-password" type="password" autocomplete="new-password" formControlName="password" required>
           <p class="hint">Use 8 to 128 characters.</p>
-          @if (registerForm.invalid && registerForm.touched) {
+          @if (registerForm.invalid && registerSubmission.submitted) {
             <p class="validation">Enter a valid email and a password of 8 to 128 characters.</p>
           }
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Creating account...' : 'Create account' }}</button>
@@ -137,8 +137,10 @@
           }
           <button type="submit" [disabled]="busy()">{{ busy() ? 'Creating...' : 'Create workspace' }}</button>
         </form>
-        <button class="text-button" type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
-        <button class="text-button" type="button" [disabled]="busy()" (click)="showSessions()">Manage sessions</button>
+        <div class="actions">
+          <button class="text-button" type="button" [disabled]="busy()" (click)="logout()">Sign out</button>
+          <button class="text-button" type="button" [disabled]="busy()" (click)="showSessions()">Manage sessions</button>
+        </div>
       }
       @case (View.Sessions) {
         <h2 id="form-title">Manage sessions</h2>
@@ -182,8 +184,10 @@
             }
           </ul>
         }
-        <button class="sign-out" type="button" [disabled]="busy() || ticketBusy()" (click)="logout()">Sign out</button>
-        <button class="text-button" type="button" [disabled]="busy() || ticketBusy()" (click)="showSessions()">Manage sessions</button>
+        <div class="actions">
+          <button class="sign-out" type="button" [disabled]="busy() || ticketBusy()" (click)="logout()">Sign out</button>
+          <button class="text-button" type="button" [disabled]="busy() || ticketBusy()" (click)="showSessions()">Manage sessions</button>
+        </div>
         @for (workspace of selectedWorkspaces(); track workspace.id) {
           <app-ticket-board [workspace]="workspace" (savingChange)="ticketBusy.set($event)" />
         }

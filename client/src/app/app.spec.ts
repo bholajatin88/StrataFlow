@@ -59,6 +59,38 @@ describe('App authentication', () => {
 
   afterEach(() => http.verify());
 
+  it.each(['login', 'register', 'reset'] as const)(
+    'shows %s password validation only after submission',
+    (form) => {
+      if (form === 'reset') {
+        window.history.replaceState(null, '', '/#reset_password=valid-hash');
+        fixture.detectChanges();
+      } else {
+        signedOut();
+        element<HTMLButtonElement>(form === 'login' ? '.actions button:first-child' : '.actions button:last-child').click();
+        fixture.detectChanges();
+        enter(`#${form}-email`, user.email);
+        element<HTMLInputElement>(`#${form}-email`).dispatchEvent(new Event('blur'));
+      }
+
+      try {
+        const password = `#${form}-password`;
+        enter(password, 'short');
+        element<HTMLInputElement>(password).dispatchEvent(new Event('blur'));
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.validation')).toBeNull();
+        submit();
+        fixture.detectChanges();
+        expect(element('.validation').textContent).toContain('8 to 128 characters');
+        enter(password, 'valid-password');
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.validation')).toBeNull();
+      } finally {
+        if (form === 'reset') window.history.replaceState(null, '', '/');
+      }
+    },
+  );
+
   it('registers and verifies an email before sign-in', () => {
     signedOut();
     expect(element('h2').textContent).toContain('Welcome');
